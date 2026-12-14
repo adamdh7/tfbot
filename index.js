@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r228-captioned-logo-media-cache';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r229-original-logo-buffer-captioned-legacy-media-retry';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -12213,47 +12213,64 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const resolveCaption = body => exactCaptionMode ? body : buildCaption(type, body, userName, preserveFormatting, ownerName, language);
     const resolveMentions = body => Array.isArray(sendOptions.mentions) && sendOptions.mentions.length ? sendOptions.mentions.filter(mention => body.includes(`@${String(mention).split('@')[0]}`)) : [];
     const sendPayload = value => directPrivateCommandSend ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response') : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
+    const sendLegacyMediaPayload = value => queuedSendMessageLegacy(sock, jid, value, messageOptions, 0);
     let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
     if (sendOptions.skipImage === true) deliveryImageBuffer = null;
-    const cachedLogoSource = !!(deliveryImageBuffer?.length && deliveryImageBuffer === adamLogoBuffer && fs.existsSync(logoPath));
-    if (deliveryImageBuffer?.length && !cachedLogoSource) {
-        try { deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer); }
-        catch (imageNormalizationError) {
+    if (deliveryImageBuffer?.length && sendOptions.preserveSourceImage !== true) {
+        try {
+            deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
+        } catch (imageNormalizationError) {
             console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageKeptAsUnavailable: true });
             deliveryImageBuffer = null;
         }
     }
-    if (!deliveryImageBuffer?.length && sendOptions.skipImage !== true) console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
+    const commandRequiresImage = sendOptions.commandFormat === true && sendOptions.skipImage !== true;
+    if (!deliveryImageBuffer?.length && commandRequiresImage) throw new Error('command_logo_image_unavailable');
+    if (!deliveryImageBuffer?.length) console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
+    const isMediaUploadRateLimit = error => /media upload failed on all hosts|request rate limit|rate.?limit|status code 429|\b429\b|status code 503|\b503\b|throttl|backing.?store|upload.*temporar/i.test(String(error?.message || error || ''));
+    const delayForMediaRetry = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const sendImageWithFallback = async imagePayload => {
+        let firstError = null;
+        try {
+            const result = await sendPayload(imagePayload);
+            if (!result?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed');
+            return result;
+        } catch (error) {
+            firstError = error;
+            if (!isMediaUploadRateLimit(error)) throw error;
+            console.warn('[command-response-image-legacy-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), route: 'existing_queued_legacy_transport_with_verified_address_fallback', retryDelayMs: 10000, error: String(error?.message || error).slice(0, 260) });
+        }
+        await delayForMediaRetry(10000);
+        try {
+            const result = await sendLegacyMediaPayload(imagePayload);
+            if (!result?.key?.id) throw new Error('whatsapp_legacy_image_caption_send_unconfirmed');
+            console.info('[command-response-image-legacy-delivered]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), responseMessageId: result.key.id, fallback: 'existing_queued_legacy_transport' });
+            return result;
+        } catch (legacyError) {
+            if (!isMediaUploadRateLimit(legacyError)) throw legacyError;
+            console.warn('[command-response-image-legacy-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), retryDelayMs: 10000, firstError: String(firstError?.message || firstError).slice(0, 180), error: String(legacyError?.message || legacyError).slice(0, 260) });
+            await delayForMediaRetry(10000);
+            const result = await sendLegacyMediaPayload(imagePayload);
+            if (!result?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed_after_retries');
+            console.info('[command-response-image-legacy-delivered]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), responseMessageId: result.key.id, fallback: 'existing_queued_legacy_transport_second_attempt' });
+            return result;
+        }
+    };
     let lastResult = null;
     for (let index = 0; index < selectedBodies.length; index++) {
         const caption = resolveCaption(selectedBodies[index]);
         const mentionOptions = resolveMentions(selectedBodies[index]);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
         if (index === 0 && deliveryImageBuffer?.length) {
-            const imageSource = cachedLogoSource ? { url: logoPath } : deliveryImageBuffer;
-            const imagePayload = { image: imageSource, mimetype: cachedLogoSource ? 'image/png' : detectImageMimeType(deliveryImageBuffer), caption, ...sendOptionsForPart };
-            let imageSendError = null;
-            for (let attempt = 1; attempt <= 2; attempt++) {
-                try {
-                    lastResult = await sendPayload(imagePayload);
-                    if (!lastResult?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed');
-                    if (cachedLogoSource) console.info('[command-response-logo-caption-delivered]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), responseMessageId: lastResult.key.id, imageCache: 'source_url_media_cache', attempt, deliveryMode: 'single_image_with_caption' });
-                    imageSendError = null;
-                    break;
-                } catch (sendError) {
-                    imageSendError = sendError;
-                    const rateLimitedMediaFailure = /media upload failed on all hosts|request rate limit|rate.?limit|429|throttl/i.test(String(sendError?.message || sendError));
-                    if (!rateLimitedMediaFailure || attempt === 2) break;
-                    if (cachedLogoSource) tfbotBaileysMediaCacheStore.del(`image:${logoPath}`);
-                    console.warn('[command-response-image-rate-limit-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, attempt, retryDelayMs: 10000, destinationType: getWhatsAppDestinationType(jid), error: String(sendError?.message || sendError).slice(0, 240) });
-                    await new Promise(resolve => setTimeout(resolve, 10000));
-                }
+            const imagePayload = { image: deliveryImageBuffer, caption, ...sendOptionsForPart };
+            try {
+                lastResult = await sendImageWithFallback(imagePayload);
+                continue;
+            } catch (imageSendError) {
+                const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed|request rate limit|rate.?limit|429|503|throttl|backing.?store/i.test(String(imageSendError?.message || imageSendError));
+                if (commandRequiresImage || !mediaPayloadFailure) throw imageSendError;
+                console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: imageSendError?.name || 'Error', error: String(imageSendError?.message || imageSendError).slice(0, 300), fallback: 'non_command_text_fallback' });
             }
-            if (!imageSendError) continue;
-            const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed|request rate limit|rate.?limit|429|throttl/i.test(String(imageSendError?.message || imageSendError));
-            if (!mediaPayloadFailure) throw imageSendError;
-            if (cachedLogoSource) tfbotBaileysMediaCacheStore.del(`image:${logoPath}`);
-            console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: imageSendError?.name || 'Error', error: String(imageSendError?.message || imageSendError).slice(0, 300), fallback: 'send_formatted_caption_as_text_after_rate_limit_retry' });
         }
         lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
     }
@@ -12321,23 +12338,24 @@ const tfbotBaileysMediaCacheStore = {
 };
 let adamLogoBuffer = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
 async function inspectAdamLogo() {
-    if (!Buffer.isBuffer(adamLogoBuffer) || !adamLogoBuffer.length || adamLogoBuffer.length > 8 * 1024 * 1024) {
+    if (!Buffer.isBuffer(adamLogoBuffer) || adamLogoBuffer.length < 24 || adamLogoBuffer.length > 8 * 1024 * 1024) {
         adamLogoBuffer = null;
-        console.warn('[logo-image-source-unavailable]', { action: 'use_text_only_command_responses' });
+        console.warn('[logo-image-source-unavailable]', { action: 'formatted_command_image_required' });
         return false;
     }
     try {
-        const sharp = require('sharp');
-        const normalized = await sharp(adamLogoBuffer, { failOn: 'error' }).rotate().png().toBuffer();
-        const metadata = normalized.length ? await sharp(normalized, { failOn: 'error' }).metadata() : null;
-        if (!normalized.length || metadata?.format !== 'png' || !(metadata.width > 0) || !(metadata.height > 0)) throw new Error('logo_image_decode_validation_failed');
-        adamLogoBuffer = normalized;
-        console.info('[logo-image-source-ready]', { bytes: adamLogoBuffer.length, width: metadata.width, height: metadata.height, format: 'png', decodedAndReencoded: true });
+        const originalBuffer = adamLogoBuffer;
+        const sourceMime = detectImageMimeType(originalBuffer);
+        const width = originalBuffer.readUInt32BE(16);
+        const height = originalBuffer.readUInt32BE(20);
+        if (sourceMime !== 'image/png' || !width || !height) throw new Error('logo_image_decode_validation_failed');
+        adamLogoBuffer = originalBuffer;
+        console.info('[logo-image-source-ready]', { bytes: adamLogoBuffer.length, width, height, format: 'png', originalBytesPreserved: true, decodedAndReencoded: false });
         return true;
     } catch (error) {
         const originalBytes = adamLogoBuffer.length;
         adamLogoBuffer = null;
-        console.warn('[logo-image-source-invalid]', { bytes: originalBytes, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), action: 'use_text_only_command_responses' });
+        console.warn('[logo-image-source-invalid]', { bytes: originalBytes, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), action: 'formatted_command_image_required' });
         return false;
     }
 }
