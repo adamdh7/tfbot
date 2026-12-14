@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r227-single-message-image-error-only-router';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r228-captioned-logo-media-cache';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -12215,7 +12215,8 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const sendPayload = value => directPrivateCommandSend ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response') : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
     let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
     if (sendOptions.skipImage === true) deliveryImageBuffer = null;
-    if (deliveryImageBuffer?.length) {
+    const cachedLogoSource = !!(deliveryImageBuffer?.length && deliveryImageBuffer === adamLogoBuffer && fs.existsSync(logoPath));
+    if (deliveryImageBuffer?.length && !cachedLogoSource) {
         try { deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer); }
         catch (imageNormalizationError) {
             console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageKeptAsUnavailable: true });
@@ -12228,40 +12229,31 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
         const caption = resolveCaption(selectedBodies[index]);
         const mentionOptions = resolveMentions(selectedBodies[index]);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
-        if (index === 0 && sendOptions.commandFormat === true && deliveryImageBuffer?.length) {
-            lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
-            const backgroundImage = deliveryImageBuffer;
-            const backgroundStartedAt = Date.now();
-            setImmediate(() => {
-                void (async () => {
-                    let lastError = null;
-                    for (let attempt = 1; attempt <= 2; attempt++) {
-                        try {
-                            const normalized = await normalizeOutgoingImageBuffer(backgroundImage);
-                            if (!normalized?.length) throw new Error('command_logo_normalization_empty');
-                            const imageResult = await queuedSendMessage(sock, jid, { image: normalized, mimetype: detectImageMimeType(normalized) }, messageOptions, 0);
-                            if (!imageResult?.key?.id) throw new Error('command_logo_send_unconfirmed');
-                            console.info('[command-response-logo-delivered]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), responseMessageId: imageResult.key.id, durationMs: Date.now() - backgroundStartedAt, attempt, deliveryMode: 'background_after_text_confirmation' });
-                            return;
-                        } catch (error) {
-                            lastError = error;
-                            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1200));
-                        }
-                    }
-                    console.warn('[command-response-logo-delivery-failed]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), errorName: lastError?.name || 'Error', error: String(lastError?.message || lastError).slice(0, 300), retryCount: 2, textAlreadyDelivered: true });
-                })().catch(error => console.warn('[command-response-logo-task-failed]', { error: String(error?.message || error).slice(0, 280) }));
-            });
-            continue;
-        }
         if (index === 0 && deliveryImageBuffer?.length) {
-            try {
-                lastResult = await sendPayload({ image: deliveryImageBuffer, caption, ...sendOptionsForPart });
-                continue;
-            } catch (sendError) {
-                const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed/i.test(String(sendError?.message || sendError));
-                if (!mediaPayloadFailure) throw sendError;
-                console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: sendError?.name || 'Error', error: String(sendError?.message || sendError).slice(0, 300), fallback: 'send_formatted_caption_as_text' });
+            const imageSource = cachedLogoSource ? { url: logoPath } : deliveryImageBuffer;
+            const imagePayload = { image: imageSource, mimetype: cachedLogoSource ? 'image/png' : detectImageMimeType(deliveryImageBuffer), caption, ...sendOptionsForPart };
+            let imageSendError = null;
+            for (let attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    lastResult = await sendPayload(imagePayload);
+                    if (!lastResult?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed');
+                    if (cachedLogoSource) console.info('[command-response-logo-caption-delivered]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), responseMessageId: lastResult.key.id, imageCache: 'source_url_media_cache', attempt, deliveryMode: 'single_image_with_caption' });
+                    imageSendError = null;
+                    break;
+                } catch (sendError) {
+                    imageSendError = sendError;
+                    const rateLimitedMediaFailure = /media upload failed on all hosts|request rate limit|rate.?limit|429|throttl/i.test(String(sendError?.message || sendError));
+                    if (!rateLimitedMediaFailure || attempt === 2) break;
+                    if (cachedLogoSource) tfbotBaileysMediaCacheStore.del(`image:${logoPath}`);
+                    console.warn('[command-response-image-rate-limit-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, attempt, retryDelayMs: 10000, destinationType: getWhatsAppDestinationType(jid), error: String(sendError?.message || sendError).slice(0, 240) });
+                    await new Promise(resolve => setTimeout(resolve, 10000));
+                }
             }
+            if (!imageSendError) continue;
+            const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed|request rate limit|rate.?limit|429|throttl/i.test(String(imageSendError?.message || imageSendError));
+            if (!mediaPayloadFailure) throw imageSendError;
+            if (cachedLogoSource) tfbotBaileysMediaCacheStore.del(`image:${logoPath}`);
+            console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: imageSendError?.name || 'Error', error: String(imageSendError?.message || imageSendError).slice(0, 300), fallback: 'send_formatted_caption_as_text_after_rate_limit_retry' });
         }
         lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
     }
@@ -12299,6 +12291,34 @@ async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 
 }
 
 const logoPath = path.join(__dirname, 'adamdh7.png');
+const tfbotBaileysMediaCache = new Map();
+const tfbotBaileysMediaCacheStore = {
+    get(key) {
+        const cacheKey = String(key || '');
+        const entry = tfbotBaileysMediaCache.get(cacheKey);
+        if (!entry) return undefined;
+        if (Date.now() >= entry.expiresAt) {
+            tfbotBaileysMediaCache.delete(cacheKey);
+            return undefined;
+        }
+        tfbotBaileysMediaCache.delete(cacheKey);
+        tfbotBaileysMediaCache.set(cacheKey, entry);
+        return entry.value;
+    },
+    set(key, value) {
+        const cacheKey = String(key || '');
+        if (!cacheKey || !value) return;
+        tfbotBaileysMediaCache.delete(cacheKey);
+        tfbotBaileysMediaCache.set(cacheKey, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+        while (tfbotBaileysMediaCache.size > 24) tfbotBaileysMediaCache.delete(tfbotBaileysMediaCache.keys().next().value);
+    },
+    del(key) {
+        tfbotBaileysMediaCache.delete(String(key || ''));
+    },
+    flushAll() {
+        tfbotBaileysMediaCache.clear();
+    }
+};
 let adamLogoBuffer = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
 async function inspectAdamLogo() {
     if (!Buffer.isBuffer(adamLogoBuffer) || !adamLogoBuffer.length || adamLogoBuffer.length > 8 * 1024 * 1024) {
@@ -15051,6 +15071,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
             retryRequestDelayMs: 250,
             maxMsgRetryCount: 10,
             fetchAgent: TFBOT_MEDIA_HTTPS_AGENT,
+            mediaCache: tfbotBaileysMediaCacheStore,
             enableAutoSessionRecreation: true,
             enableRecentMessageCache: true,
             syncFullHistory: false,
