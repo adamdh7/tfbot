@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r226-stream-logout-router-media';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r227-single-message-image-error-only-router';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2221,7 +2221,7 @@ const TFBOT_ROUTER_OK_PATH = '/__tfbot/router/ok';
 const TFBOT_WORKER_CONTROL_PATH = '/__tfbot/worker/control';
 const TFBOT_WORKER_POLL_PATH = '/__tfbot/worker/poll';
 const TFBOT_WORKER_FAILURE_PATH = '/__tfbot/worker/send-failure';
-const TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD = Math.max(2, Math.min(4, Number(process.env.TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD || 2)));
+const TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD = 1;
 const TFBOT_ROUTER_PREPARE_TIMEOUT_MS = Math.max(9000, Math.min(20000, Number(process.env.TFBOT_ROUTER_PREPARE_TIMEOUT_MS || 14000)));
 const TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS = Math.max(45000, Math.min(120000, Number(process.env.TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS || 90000)));
 const TFBOT_ROUTER_DRAIN_TIMEOUT_MS = Math.max(3000, Math.min(12000, Number(process.env.TFBOT_ROUTER_DRAIN_TIMEOUT_MS || 7000)));
@@ -7662,90 +7662,26 @@ async function callTfServerAiMessage(sessionId, userPhone, text, useSearch = fal
 
 function normalizeTfServerAiGeneratedImageLinks(value) {
     const source = String(value || '');
-    const candidates = source.match(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s<>\x27"`\])]+/gi) || [];
-    const imageUrls = [...new Set(candidates.map(item => String(item || '').replace(/[.,;!?]+$/g, '').trim()).filter(Boolean))];
-    const text = source
-        .replace(/!\[[^\]]*\]\((https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+)\)/gi, '')
-        .replace(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s<>\x27"`\])]+/gi, '')
-        .replace(/[ \t]+\n/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-    return { text, imageUrls, generatedImageCount: imageUrls.length };
+    const generatedImageCount = (source.match(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+/gi) || []).length;
+    const text = source.replace(/!\[[^\]]*\]\((https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+)\)/gi, '$1');
+    return { text, generatedImageCount };
 }
 
 function formatTfServerAiWhatsAppText(value) {
     return String(value || '').replace(/https?:\/\/[^\s<>]+/g, url => `*_${url}_*`).trim();
 }
 
-async function downloadTfServerAiGeneratedImage(imageUrl) {
-    let url;
-    try { url = new URL(String(imageUrl || '')); } catch (error) { throw new Error('tfserver_ai_image_url_invalid'); }
-    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'bref.adamdh7.org' || !url.pathname || url.pathname === '/' || /^\/upload(?:\/confirm)?(?:\/|$)/i.test(url.pathname) || url.username || url.password) throw new Error('tfserver_ai_image_url_not_allowed');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
-    if (typeof timer.unref === 'function') timer.unref();
-    try {
-        const response = await fetch(url, { method: 'GET', headers: { Accept: 'image/*' }, redirect: 'error', cache: 'no-store', signal: controller.signal });
-        const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        const contentLength = Number(response.headers.get('content-length') || 0);
-        if (!response.ok || /^(?:text\/html|application\/json)/i.test(contentType) || contentLength > 8 * 1024 * 1024) throw new Error(`tfserver_ai_image_download_http_${response.status}`);
-        const downloaded = Buffer.from(await response.arrayBuffer());
-        if (!downloaded.length || downloaded.length > 8 * 1024 * 1024) throw new Error('tfserver_ai_image_download_size_invalid');
-        const detectedMime = detectImageMimeType(downloaded);
-        if (!String(detectedMime || '').startsWith('image/')) throw new Error('tfserver_ai_image_download_content_invalid');
-        const normalized = await normalizeOutgoingImageBuffer(downloaded);
-        const imageBuffer = Buffer.isBuffer(normalized) ? normalized : downloaded;
-        const mimeType = detectImageMimeType(imageBuffer);
-        if (!String(mimeType || '').startsWith('image/')) throw new Error('tfserver_ai_image_normalization_invalid');
-        return { imageBuffer, mimeType };
-    } catch (error) {
-        if (error?.name === 'AbortError') throw new Error('tfserver_ai_image_download_timeout');
-        throw error;
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
 async function sendTfServerAiReply(sock, jid, answer, sendMessage, quotedMessage) {
     const normalized = normalizeTfServerAiGeneratedImageLinks(answer);
-    const replyText = formatTfServerAiWhatsAppText(normalized.text) || (normalized.imageUrls.length ? `Image générée : ${normalized.imageUrls.map(url => `*_${url}_*`).join('\n')}` : '');
+    const replyText = formatTfServerAiWhatsAppText(normalized.text);
     if (!replyText) throw new Error('tfserver_ai_response_empty_after_formatting');
     const sent = await sendMessage(sock, jid, { text: replyText }, { quoted: quotedMessage }, 180);
     if (!sent?.key?.id) throw new Error('tfserver_ai_text_send_unconfirmed');
-    if (normalized.imageUrls.length) {
-        setImmediate(() => {
-            void (async () => {
-                let delivered = 0;
-                for (const imageUrl of normalized.imageUrls) {
-                    try {
-                        const media = await downloadTfServerAiGeneratedImage(imageUrl);
-                        let lastError = null;
-                        for (let attempt = 1; attempt <= 2; attempt++) {
-                            try {
-                                const imageSent = await sendMessage(sock, jid, { image: media.imageBuffer, mimetype: media.mimeType }, {}, 100);
-                                if (!imageSent?.key?.id) throw new Error('tfserver_ai_image_attachment_send_unconfirmed');
-                                delivered++;
-                                lastError = null;
-                                break;
-                            } catch (sendError) {
-                                lastError = sendError;
-                                if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1200));
-                            }
-                        }
-                        if (lastError) {
-                            console.warn('[tfserver-ai-image-attachment-failed]', { destinationType: getWhatsAppDestinationType(jid), imageUrlHost: 'bref.adamdh7.org', errorName: lastError?.name || 'Error', error: String(lastError?.message || lastError).slice(0, 360), retryCount: 2 });
-                            await sendMessage(sock, jid, { text: `L’image n’a pas pu être jointe automatiquement : *_${imageUrl}_*` }, {}, 100).catch(fallbackError => console.warn('[tfserver-ai-image-link-fallback-failed]', { error: String(fallbackError?.message || fallbackError).slice(0, 220) }));
-                        }
-                    } catch (error) {
-                        console.warn('[tfserver-ai-image-attachment-failed]', { destinationType: getWhatsAppDestinationType(jid), imageUrlHost: 'bref.adamdh7.org', errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 360), textFallbackAlreadySent: true });
-                        await sendMessage(sock, jid, { text: `Image générée : *_${imageUrl}_*` }, {}, 100).catch(() => {});
-                    }
-                }
-                console.info('[tfserver-ai-image-attachment-delivery]', { destinationType: getWhatsAppDestinationType(jid), requested: normalized.imageUrls.length, delivered, deliveryMode: 'background_after_text_confirmation', retryLimitPerImage: 2 });
-            })().catch(error => console.error('[tfserver-ai-image-attachment-task-failed]', { destinationType: getWhatsAppDestinationType(jid), error: String(error?.message || error).slice(0, 360) }));
-        });
-    }
-    return { sent: true, type: normalized.generatedImageCount ? 'text_with_generated_image_attachment_pending' : 'text', generatedImageCount: normalized.generatedImageCount, attachmentPending: normalized.generatedImageCount > 0 };
+    return {
+        sent: true,
+        type: normalized.generatedImageCount ? 'text_with_generated_image_url' : 'text',
+        generatedImageCount: normalized.generatedImageCount
+    };
 }
 async function clearTfServerAiConversationForUser(sessionId, userPhone) {
     const normalizedSession = String(sessionId || '').trim();
@@ -10081,7 +10017,6 @@ async function refreshTfbotActiveDomain(force = false) {
             const activeCheckedItem = checked.find(item => item.domain.host === previousHost) || null;
             const activeDomainHealth = activeCheckedItem?.health || null;
             const activeWorkerOperational = !!(activeDomainHealth?.reachable === true && activeDomainHealth.suspended !== true && activeDomainHealth.renderError !== true);
-            let activeFailureCount = 0;
             if (previousIndex >= 0 && previousSelection?.generation) {
                 if (activeWorkerOperational) {
                     tfbotCoordinatorActiveProbeFailures.delete(previousHost);
@@ -10090,19 +10025,9 @@ async function refreshTfbotActiveDomain(force = false) {
                     previousFailure.count = activeDomainHealth?.suspended === true || activeDomainHealth?.renderError === true ? TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD : Number(previousFailure.count || 0) + 1;
                     previousFailure.lastFailureAt = Date.now();
                     tfbotCoordinatorActiveProbeFailures.set(previousHost, previousFailure);
-                    activeFailureCount = previousFailure.count;
                 }
             }
-            const recoveredHigherPriority = previousIndex > 0
-                ? checked.find(item => {
-                    const candidateIndex = TFBOT_ROUTER_SERVING_DOMAINS.findIndex(domain => domain.host === item.domain.host);
-                    return candidateIndex >= 0 && candidateIndex < previousIndex && item.health?.ok === true && item.health?.reachable === true && item.health?.healthVerified === true && item.health?.suspended !== true && item.health?.renderError !== true;
-                }) || null
-                : null;
-            if (recoveredHigherPriority) {
-                console.info('[tfbot-router-higher-priority-host-recovered]', { previousHost, recoveredHost: recoveredHigherPriority.domain.host, previousIndex, recoveredPriority: recoveredHigherPriority.domain.priority, action: 'fail_back_to_first_healthy_higher_priority_worker' });
-            }
-            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation && !recoveredHigherPriority) {
+            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation) {
                 const retainedSelection = {
                     ...previousSelection,
                     checkedAt: new Date(),
@@ -10112,35 +10037,18 @@ async function refreshTfbotActiveDomain(force = false) {
                     workerActive: activeDomainHealth.workerActive === true || previousSelection.workerActive === true,
                     workerState: String(activeDomainHealth.workerState || previousSelection.workerState || 'http_responding'),
                     activeSessionCount: Number(activeDomainHealth.activeSessionCount ?? previousSelection.activeSessionCount ?? 0),
-                    source: 'tfbot7-current-primary-retained-http-200'
+                    source: 'tfbot7-current-worker-retained-http-200'
                 };
                 tfbotCoordinatorSelectionCache = retainedSelection;
                 tfbotActiveDomainCache = retainedSelection;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                 tfbotCoordinatorActiveProbeFailures.delete(previousHost);
-                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_while_its_render_endpoint_returns_http_200_and_no_higher_priority_worker_is_healthy', failbackSuppressed: false, handoffStarted: false });
+                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_until_its_own_endpoint_returns_an_error', failbackSuppressed: true, handoffStarted: false });
                 await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
                 return retainedSelection;
             }
             let selectedItem = null;
-            if (!selectedItem && previousIndex >= 0 && previousSelection?.generation && activeFailureCount > 0 && activeFailureCount < TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD) {
-                const heldSelection = {
-                    ...previousSelection,
-                    checkedAt: new Date(),
-                    healthy: true,
-                    workerActive: previousSelection.workerActive !== false,
-                    workerState: 'active_probe_retry_pending',
-                    source: 'tfbot7-current-worker-held-after-single-probe-failure',
-                    activeProbeFailureCount: activeFailureCount
-                };
-                tfbotCoordinatorSelectionCache = heldSelection;
-                tfbotActiveDomainCache = heldSelection;
-                tfbotCoordinatorSelectionAt = Date.now();
-                tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                console.warn('[tfbot-router-current-worker-held]', { activeHost: previousHost, consecutiveProbeFailures: activeFailureCount, requiredFailuresBeforeFallback: TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD, checkedHosts: checked.map(item => item.domain.host), action: 'do_not_switch_on_a_single_probe_failure_or_priority_order_difference' });
-                return heldSelection;
-            }
             for (const checkedItem of checked) {
                 if (selectedItem) break;
                 const domain = checkedItem.domain;
@@ -10153,7 +10061,6 @@ async function refreshTfbotActiveDomain(force = false) {
                 }
                 if (candidateFailure && Number(candidateFailure.expiresAt || 0) <= Date.now()) tfbotCoordinatorCandidateFailures.delete(domain.host);
                 if (domainHealth?.ok !== true || domainHealth.suspended) continue;
-                if (previousIndex >= 0 && domainIndex > previousIndex && activeFailureCount < TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD) break;
                 const alreadyOperational = domainHealth.workerActive === true
                     && domainHealth.workerState === 'active'
                     && domainHealth.databasePing === true
@@ -10343,7 +10250,7 @@ async function refreshTfbotActiveDomain(force = false) {
                 restoreSuccessCount: Number(result.restoreSummary?.restoreSuccessCount || 0),
                 restoreFailureCount: Number(result.restoreSummary?.restoreFailureCount || 0),
                 handoffCompleted,
-                priorityFailbackEnabled: true,
+                priorityFailbackEnabled: false,
                 checkedHostCount: checked.length,
                 databasePing: finalHealth.databasePing,
                 persisted,
@@ -12168,7 +12075,7 @@ function buildCaption(type, text, userName, preserveFormatting = null, ownerName
     const [userLabel, ownerLabel] = labels[['fr', 'en', 'es', 'ht'].includes(language) ? language : 'ht'];
     const keepFormatting = typeof preserveFormatting === 'boolean' ? preserveFormatting : hasWhatsAppFormatting(cleanText);
     const content = cleanText ? (keepFormatting ? cleanText : `*_${cleanText}_*`) : '';
-    return `*○ ${cleanType}*\n\n*Bot (tfbot)*\n${userLabel} : "${cleanUserName}"\n${ownerLabel} : ${cleanOwnerName}${content ? `\n\n${content}` : ''}\n\n> *_Bot (tfbot) https://bot.adamdh7.org_*`;
+    return `*○ ${cleanType}*\n\n*Bot (tfbot)*\n${userLabel} : "${cleanUserName}"\n${ownerLabel} : ${cleanOwnerName}${content ? `\n\n${content}` : ''}\n\n> _*Bot (tfbot)* bot.adamdh7.org_`;
 }
 
 function splitCaptionBodies(type, text, userName, maxChars = MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting = null, ownerName = '', language = 'ht') {
