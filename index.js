@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r230-logo-asset-bundled-image-caption-commands';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r231-logo-same-directory-single-path';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -10865,7 +10865,6 @@ async function activateTfbotWorker() {
             tfbotWorkerActive = true;
             tfbotWorkerStarting = true;
             tfbotWorkerState = 'restoring';
-            await inspectAdamLogo();
             tfbotWorkerLastRestoreSummary = await loadExistingSessions();
             if (tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST) {
                 tfbotWorkerActive = false;
@@ -12307,13 +12306,8 @@ async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 
     }
 }
 
-const logoPathCandidates = [...new Set([
-    path.resolve(__dirname, 'adamdh7.png'),
-    path.resolve(process.cwd(), 'adamdh7.png'),
-    path.resolve(__dirname, 'assets', 'adamdh7.png'),
-    path.resolve(process.cwd(), 'assets', 'adamdh7.png')
-])];
-let logoPath = logoPathCandidates.find(candidate => fs.existsSync(candidate)) || logoPathCandidates[0];
+const logoPath = path.join(__dirname, 'adamdh7.png');
+const adamLogoBuffer = fs.readFileSync(logoPath);
 const tfbotBaileysMediaCache = new Map();
 const tfbotBaileysMediaCacheStore = {
     get(key) {
@@ -12342,44 +12336,6 @@ const tfbotBaileysMediaCacheStore = {
         tfbotBaileysMediaCache.clear();
     }
 };
-let adamLogoBuffer = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
-async function inspectAdamLogo() {
-    if (!Buffer.isBuffer(adamLogoBuffer) || adamLogoBuffer.length < 24 || adamLogoBuffer.length > 8 * 1024 * 1024) {
-        adamLogoBuffer = null;
-        for (const candidate of logoPathCandidates) {
-            try {
-                if (!fs.existsSync(candidate)) continue;
-                const candidateBuffer = fs.readFileSync(candidate);
-                if (candidateBuffer.length < 24 || candidateBuffer.length > 8 * 1024 * 1024) continue;
-                logoPath = candidate;
-                adamLogoBuffer = candidateBuffer;
-                break;
-            } catch (error) {
-                console.warn('[logo-image-source-read-failed]', { path: path.basename(candidate), errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 180) });
-            }
-        }
-    }
-    if (!Buffer.isBuffer(adamLogoBuffer) || adamLogoBuffer.length < 24 || adamLogoBuffer.length > 8 * 1024 * 1024) {
-        adamLogoBuffer = null;
-        console.error('[logo-image-source-unavailable]', { searchedPaths: logoPathCandidates.map(candidate => path.relative(process.cwd(), candidate)), action: 'formatted_command_image_required' });
-        return false;
-    }
-    try {
-        const originalBuffer = adamLogoBuffer;
-        const sourceMime = detectImageMimeType(originalBuffer);
-        const width = originalBuffer.readUInt32BE(16);
-        const height = originalBuffer.readUInt32BE(20);
-        if (sourceMime !== 'image/png' || !width || !height) throw new Error('logo_image_decode_validation_failed');
-        adamLogoBuffer = originalBuffer;
-        console.info('[logo-image-source-ready]', { bytes: adamLogoBuffer.length, width, height, format: 'png', originalBytesPreserved: true, decodedAndReencoded: false });
-        return true;
-    } catch (error) {
-        const originalBytes = adamLogoBuffer.length;
-        adamLogoBuffer = null;
-        console.warn('[logo-image-source-invalid]', { bytes: originalBytes, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), action: 'formatted_command_image_required' });
-        return false;
-    }
-}
 
 app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap.xml')));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
@@ -21100,7 +21056,6 @@ async function main() {
         return;
     }
     await connectMongo();
-    await inspectAdamLogo();
     tfbotWorkerActive = true;
     tfbotWorkerState = 'active';
     httpServer = app.listen(PORT, () => console.log(`[server] listening on ${PORT}; ${TFBOT_CODE_VERSION}; ${TFBOT_LOG_TIME_ZONE}`));
