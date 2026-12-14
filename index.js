@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r229-original-logo-buffer-captioned-legacy-media-retry';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r230-logo-asset-bundled-image-caption-commands';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -10865,7 +10865,7 @@ async function activateTfbotWorker() {
             tfbotWorkerActive = true;
             tfbotWorkerStarting = true;
             tfbotWorkerState = 'restoring';
-            void inspectAdamLogo().catch(error => console.warn('[logo-bandwidth-background-optimization-failed]', error?.message || String(error)));
+            await inspectAdamLogo();
             tfbotWorkerLastRestoreSummary = await loadExistingSessions();
             if (tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST) {
                 tfbotWorkerActive = false;
@@ -12307,7 +12307,13 @@ async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 
     }
 }
 
-const logoPath = path.join(__dirname, 'adamdh7.png');
+const logoPathCandidates = [...new Set([
+    path.resolve(__dirname, 'adamdh7.png'),
+    path.resolve(process.cwd(), 'adamdh7.png'),
+    path.resolve(__dirname, 'assets', 'adamdh7.png'),
+    path.resolve(process.cwd(), 'assets', 'adamdh7.png')
+])];
+let logoPath = logoPathCandidates.find(candidate => fs.existsSync(candidate)) || logoPathCandidates[0];
 const tfbotBaileysMediaCache = new Map();
 const tfbotBaileysMediaCacheStore = {
     get(key) {
@@ -12340,7 +12346,22 @@ let adamLogoBuffer = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
 async function inspectAdamLogo() {
     if (!Buffer.isBuffer(adamLogoBuffer) || adamLogoBuffer.length < 24 || adamLogoBuffer.length > 8 * 1024 * 1024) {
         adamLogoBuffer = null;
-        console.warn('[logo-image-source-unavailable]', { action: 'formatted_command_image_required' });
+        for (const candidate of logoPathCandidates) {
+            try {
+                if (!fs.existsSync(candidate)) continue;
+                const candidateBuffer = fs.readFileSync(candidate);
+                if (candidateBuffer.length < 24 || candidateBuffer.length > 8 * 1024 * 1024) continue;
+                logoPath = candidate;
+                adamLogoBuffer = candidateBuffer;
+                break;
+            } catch (error) {
+                console.warn('[logo-image-source-read-failed]', { path: path.basename(candidate), errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 180) });
+            }
+        }
+    }
+    if (!Buffer.isBuffer(adamLogoBuffer) || adamLogoBuffer.length < 24 || adamLogoBuffer.length > 8 * 1024 * 1024) {
+        adamLogoBuffer = null;
+        console.error('[logo-image-source-unavailable]', { searchedPaths: logoPathCandidates.map(candidate => path.relative(process.cwd(), candidate)), action: 'formatted_command_image_required' });
         return false;
     }
     try {
@@ -20962,6 +20983,8 @@ async function main() {
         unconnectedSessionTtlMs: SESSION_UNCONNECTED_TTL_MS,
         pairingSessionTtlMs: PAIRING_SESSION_TTL_MS,
         imageUploadBasename: 'tfbot',
+        commandLogoAssetPath: path.relative(process.cwd(), logoPath),
+        commandLogoAssetBytes: Buffer.isBuffer(adamLogoBuffer) ? adamLogoBuffer.length : 0,
         baileysVersion: TFBOT_BAILEYS_VERSION,
         pairingCodeProtocolPatchApplied: baileysPairingCodeProtocolPatchStatus.applied === true,
         companionRegRefreshPatchApplied: baileysCompanionRegRefreshPatchStatus.applied === true,
