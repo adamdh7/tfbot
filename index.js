@@ -2210,7 +2210,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-11-26-r224-exact-cluster-release-gate';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-13-r225-stable-primary-message-drain';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim() || 'tfbot';
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2379,9 +2379,9 @@ function getTfbotAccountMessageClaimScope(sessionId, accountIdentity = '') {
     if (/^\d{6,20}$/.test(digits) && !/^0+$/.test(digits)) return `${digits}@s.whatsapp.net`;
     return raw || String(sessionId || '').trim();
 }
-const TFSERVER_AI_TIMEOUT_MS = Math.max(15000, Math.min(300000, Number(process.env.TFSERVER_AI_TIMEOUT_MS || 180000)));
+const TFSERVER_AI_TIMEOUT_MS = Math.max(30000, Math.min(600000, Number(process.env.TFSERVER_AI_TIMEOUT_MS || 300000)));
 const TFSERVER_AI_DELETE_TIMEOUT_MS = Math.max(3000, Math.min(30000, Number(process.env.TFSERVER_AI_DELETE_TIMEOUT_MS || 12000)));
-const TFSERVER_AI_USER_INFO_TIMEOUT_MS = Math.max(5000, Math.min(30000, Number(process.env.TFSERVER_AI_USER_INFO_TIMEOUT_MS || 15000)));
+const TFSERVER_AI_USER_INFO_TIMEOUT_MS = Math.max(5000, Math.min(60000, Number(process.env.TFSERVER_AI_USER_INFO_TIMEOUT_MS || 30000)));
 const TFSERVER_AI_USER_INFO_CLAIM_MS = Math.max(45000, Math.min(60000, Number(process.env.TFSERVER_AI_USER_INFO_CLAIM_MS || 45000)));
 const TFSERVER_AI_USER_INFO_WAIT_MS = Math.max(15000, Math.min(90000, Number(process.env.TFSERVER_AI_USER_INFO_WAIT_MS || 60000)));
 const TFSERVER_AI_CLEANUP_RETRY_MS = Math.max(10000, Math.min(300000, Number(process.env.TFSERVER_AI_CLEANUP_RETRY_MS || 30000)));
@@ -2410,7 +2410,8 @@ const SESSION_INVALID_STATUS_TTL_MS = 220000;
 const invalidStatusCleanupTimers = new Map();
 const PAIRING_CHALLENGE_TTL_MS = Math.max(5 * 60 * 1000, Math.min(60 * 60 * 1000, Number(process.env.PAIRING_CHALLENGE_TTL_MS) || 15 * 60 * 1000));
 const PAIRING_SESSION_TTL_MS = PAIRING_CHALLENGE_TTL_MS;
-const PAIRING_CODE_REQUEST_TIMEOUT_MS = 0;
+const PAIRING_CODE_REQUEST_TIMEOUT_MS = Math.max(15000, Math.min(120000, Number(process.env.PAIRING_CODE_REQUEST_TIMEOUT_MS || 60000)));
+const PAIRING_QR_REQUEST_TIMEOUT_MS = Math.max(30000, Math.min(180000, Number(process.env.PAIRING_QR_REQUEST_TIMEOUT_MS || 90000)));
 const PAIRING_CODE_REQUEST_INITIAL_DELAY_MS = 3000;
 const PAIRING_515_CREDENTIAL_TIMEOUT_MS = Math.max(15000, Math.min(90000, Number(process.env.PAIRING_515_CREDENTIAL_TIMEOUT_MS) || 60000));
 const PAIRING_515_STORE_TIMEOUT_MS = Math.max(15000, Math.min(120000, Number(process.env.PAIRING_515_STORE_TIMEOUT_MS) || 90000));
@@ -2796,6 +2797,7 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
     let lastState = null;
     while (Date.now() < deadline) {
         const upsertState = sessionInboundUpsertActivity.get(id);
+        const activeUpserts = Number(upsertState?.active || 0);
         const queue = inboundCommandQueues.get(id);
         const activeCommands = Number(queue?.inFlight ?? queue?.active ?? 0);
         const activeCommandSlots = Number(queue?.active || 0);
@@ -7457,15 +7459,13 @@ async function getTfServerAiUserPhoneNumber(sessionId, sock, senderCandidates = 
     throw new Error('tfserver_ai_user_phone_unavailable');
 }
 
-async function getTfServerAiConversationId(sessionId, userPhone, userName = 'Inconnu', userLang = 'ht') {
+async function getTfServerAiConversationId(sessionId, userPhone) {
     const normalizedSession = String(sessionId || '').trim();
     const tfid = normalizePhoneNumber(userPhone);
     if (!normalizedSession || !/^\d{6,20}$/.test(tfid) || /^0+$/.test(tfid)) throw new Error('tfserver_ai_user_phone_unavailable');
     if (!db) throw new Error('tfserver_ai_database_unavailable');
     const collection = db.collection('tfbot_ai_conversations');
     const now = new Date();
-    const normalizedName = sanitizeSessionDisplayName(userName) || 'Inconnu';
-    const normalizedLanguage = ['fr', 'en', 'es', 'ht'].includes(String(userLang || '').toLowerCase()) ? String(userLang).toLowerCase() : 'ht';
     const existing = await collection.findOne({ _id: tfid, tfid }, { projection: { _id: 1, prompt: 1, userInfo: 1, createdAt: 1 } });
     await collection.updateOne(
         { _id: tfid },
@@ -7474,14 +7474,11 @@ async function getTfServerAiConversationId(sessionId, userPhone, userName = 'Inc
                 tfid,
                 lastSessionId: normalizedSession,
                 updatedAt: now,
-                deletionPending: false,
-                'userInfo.fullName': normalizedName,
-                'userInfo.personalWhatsAppNumber': tfid,
-                'userInfo.botLanguage': normalizedLanguage,
-                'userInfo.updatedAt': now
+                deletionPending: false
             },
             $addToSet: { sessionIds: normalizedSession },
-            $setOnInsert: { sessionId: normalizedSession, createdAt: now, prompt: false, 'userInfo.prompt': false }
+            $setOnInsert: { sessionId: normalizedSession, createdAt: now, prompt: false, 'userInfo.prompt': false },
+            $unset: { 'userInfo.fullName': 1, 'userInfo.personalWhatsAppNumber': 1, 'userInfo.botLanguage': 1, 'userInfo.updatedAt': 1 }
         },
         { upsert: true }
     );
@@ -7494,12 +7491,10 @@ async function getTfServerAiConversationId(sessionId, userPhone, userName = 'Inc
     return tfid;
 }
 
-async function ensureTfServerAiUserInformation(tfid, userName, userPhone, userLang) {
+async function ensureTfServerAiUserInformation(tfid, userLang) {
     const collection = db.collection('tfbot_ai_conversations');
-    const normalizedName = sanitizeSessionDisplayName(userName) || 'Inconnu';
-    const normalizedPhone = normalizePhoneNumber(userPhone);
     const normalizedLanguage = ['fr', 'en', 'es', 'ht'].includes(String(userLang || '').toLowerCase()) ? String(userLang).toLowerCase() : 'ht';
-    const backgroundInformation = `Please keep this background information about me in mind for our future interactions :\n\nYou are Asistan.\n\n<user_information>\n* User’s full name: ${normalizedName}\n* User’s personal WhatsApp number: ${normalizedPhone}\n* User’s Bot (tfbot) language: ${normalizedLanguage}\n</user_information>\n\n<basic_directives>\n- Answer fluently in ${normalizedLanguage}, but [TOOL: ...] English(en) only, if it is not in English, you will not respond to the user's expectation.\n- Respond to the current request using the provided context and recorded memories.\n- [TOOL: ...] Syntax:\n[TOOL: {"name": "tool_name", "params": {"parameter_key": "parameter_value"}}] \n</basic_directives>`;
+    const backgroundInformation = `Please keep this background information about me in mind for our future interactions :\n\nYou are Asistan.\n\n<user_information>\n* User’s Bot (tfbot) language: ${normalizedLanguage}\n</user_information>\n\n<basic_directives>\n- Answer fluently in ${normalizedLanguage}.\n- Use the provided conversation context and recorded memories.\n- [TOOL: ...] Syntax:\n[TOOL: {\"name\": \"tool_name\", \"params\": {\"parameter_key\": \"parameter_value\"}}]\n</basic_directives>`;
     const claimId = `${process.pid}-${crypto.randomUUID()}`;
     const deadline = Date.now() + TFSERVER_AI_USER_INFO_WAIT_MS;
     while (Date.now() <= deadline) {
@@ -7529,10 +7524,6 @@ async function ensureTfServerAiUserInformation(tfid, userName, userPhone, userLa
                     promptInitClaimId: claimId,
                     promptInitLeaseUntil: new Date(now.getTime() + TFSERVER_AI_USER_INFO_CLAIM_MS),
                     promptInitializationState: 'sending',
-                    'userInfo.fullName': normalizedName,
-                    'userInfo.personalWhatsAppNumber': normalizedPhone,
-                    'userInfo.botLanguage': normalizedLanguage,
-                    'userInfo.updatedAt': now,
                     updatedAt: now
                 }
             }
@@ -7609,9 +7600,9 @@ async function callTfServerAiImage(sessionId, userPhone, prompt, userName = 'Inc
     const normalizedName = sanitizeSessionDisplayName(userName) || 'Inconnu';
     const normalizedPhone = normalizePhoneNumber(userPhone);
     const normalizedLanguage = ['fr', 'en', 'es', 'ht'].includes(String(userLang || '').toLowerCase()) ? String(userLang).toLowerCase() : 'ht';
-    const tfid = await getTfServerAiConversationId(sessionId, normalizedPhone, normalizedName, normalizedLanguage);
+    const tfid = await getTfServerAiConversationId(sessionId, normalizedPhone);
     return enqueueTfServerAiUserRequest(tfid, async () => {
-        const profileState = await ensureTfServerAiUserInformation(tfid, normalizedName, normalizedPhone, normalizedLanguage);
+        const profileState = await ensureTfServerAiUserInformation(tfid, normalizedLanguage);
         const payload = { tfid, text: query, action: { name: 'image', params: { prompt: query } } };
         console.info('[tfserver-ai-image-chat-request]', { sessionId, conversationHash: shortLogHash(tfid), promptLength: query.length, messageFormat: 'normal chat text with explicit image action', actionFieldSent: true, actionName: 'image', userInformationConfirmed: true });
         const aiResult = await postTfServerAi(payload, TFSERVER_AI_TIMEOUT_MS);
@@ -7639,9 +7630,9 @@ async function callTfServerAiMessage(sessionId, userPhone, text, useSearch = fal
     const normalizedName = sanitizeSessionDisplayName(userName) || 'Inconnu';
     const normalizedPhone = normalizePhoneNumber(userPhone);
     const normalizedLanguage = ['fr', 'en', 'es', 'ht'].includes(String(userLang || '').toLowerCase()) ? String(userLang).toLowerCase() : 'ht';
-    const tfid = await getTfServerAiConversationId(sessionId, normalizedPhone, normalizedName, normalizedLanguage);
+    const tfid = await getTfServerAiConversationId(sessionId, normalizedPhone);
     return enqueueTfServerAiUserRequest(tfid, async () => {
-        const profileState = await ensureTfServerAiUserInformation(tfid, normalizedName, normalizedPhone, normalizedLanguage);
+        const profileState = await ensureTfServerAiUserInformation(tfid, normalizedLanguage);
         const payload = useSearch
             ? { tfid, text: query, action: { name: 'search', params: { query } } }
             : { tfid, text: query };
@@ -7772,10 +7763,9 @@ async function clearTfServerAiSessionsForSession(sessionId) {
 }
 
 const SESSION_PRESERVED_OWNER_FIELDS = ['Name', 'name', 'lang', 'language', 'Lang', 'mode', 'Mode', 'format', 'Format', 'OwnerName', 'ownerName'];
-const SESSION_PRESERVED_COLLECTIONS = ['user_preferences', 'group_settings', 'group_del2', 'group_del3'];
+const SESSION_PRESERVED_COLLECTIONS = ['group_settings', 'group_del2', 'group_del3'];
 
 function getPreservedSessionSourceId(kind, document) {
-    if (kind === 'user_preferences') return String(document?.sender || document?._id || '');
     if (kind === 'group_settings') return String(document?.gjid || '');
     if (kind === 'group_del2') return `${String(document?.gjid || '')}|${String(document?.targetJid || '')}`;
     if (kind === 'group_del3') return `${String(document?.gjid || '')}|${String(document?.messageFormat || '')}`;
@@ -7798,6 +7788,7 @@ async function preserveSessionScopedDataForAccount(sessionId, ownerRecord = null
     const ownerFields = Object.fromEntries(SESSION_PRESERVED_OWNER_FIELDS.filter(key => ownerRecord && ownerRecord[key] !== undefined && ownerRecord[key] !== null && ownerRecord[key] !== '').map(key => [key, ownerRecord[key]]));
     ownerFields.Number = accountPhone;
     writes.push({ kind: 'owner', sourceId: 'profile', data: ownerFields });
+    await preserved.deleteMany({ accountPhone, kind: 'user_preferences' });
     const collections = await Promise.all(SESSION_PRESERVED_COLLECTIONS.map(name => db.collection(name).find({ sessionId }).toArray()));
     for (let index = 0; index < SESSION_PRESERVED_COLLECTIONS.length; index++) {
         const kind = SESSION_PRESERVED_COLLECTIONS[index];
@@ -7826,7 +7817,8 @@ async function restorePreservedSessionDataForAccount(sessionId, accountPhone) {
     const phone = normalizePhoneNumber(accountPhone);
     if (!db || !sessionId || !/^\d{6,20}$/.test(phone) || /^0+$/.test(phone)) return { restored: 0, reason: 'account_identity_unavailable' };
     const preserved = db.collection('session_preserved_data');
-    const records = await preserved.find({ accountPhone: phone }).limit(20000).toArray();
+    await preserved.deleteMany({ accountPhone: phone, kind: 'user_preferences' });
+    const records = await preserved.find({ accountPhone: phone, kind: { $in: ['owner', ...SESSION_PRESERVED_COLLECTIONS] } }).limit(20000).toArray();
     if (!records.length) return { restored: 0, reason: 'no_saved_profile' };
     let restored = 0;
     const ownerRecord = records.find(record => record.kind === 'owner' && record.data && typeof record.data === 'object');
@@ -7847,8 +7839,7 @@ async function restorePreservedSessionDataForAccount(sessionId, accountPhone) {
         delete data._id;
         delete data.sessionId;
         let selector = null;
-        if (record.kind === 'user_preferences' && data.sender) selector = { sessionId, sender: data.sender };
-        else if (record.kind === 'group_settings' && data.gjid) selector = { sessionId, gjid: data.gjid };
+        if (record.kind === 'group_settings' && data.gjid) selector = { sessionId, gjid: data.gjid };
         else if (record.kind === 'group_del2' && data.gjid && data.targetJid) selector = { sessionId, gjid: data.gjid, targetJid: data.targetJid };
         else if (record.kind === 'group_del3' && data.gjid && data.messageFormat) selector = { sessionId, gjid: data.gjid, messageFormat: data.messageFormat };
         if (!selector) continue;
@@ -7934,7 +7925,7 @@ async function deleteMongoSession(sessionId) {
             db.collection('lid_phone_mappings').deleteMany({ sessionId }),
             db.collection('lid_phone_mappings').deleteMany({ _id: { $regex: `^${String(sessionId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:` } })
         ];
-        if (preservedState.preserved) cleanupOperations.push(
+        cleanupOperations.push(
             db.collection('user_preferences').deleteMany({ sessionId }),
             db.collection('group_settings').deleteMany({ sessionId }),
             db.collection('group_del2').deleteMany({ sessionId }),
@@ -7947,7 +7938,7 @@ async function deleteMongoSession(sessionId) {
         if (typeof invalidateSessionListSnapshotCache === 'function') invalidateSessionListSnapshotCache();
         adminDeletedSessionIdCache?.add?.(String(sessionId));
         adminDeletedSessionIdCacheAt = 0;
-        console.info('[session-data-cleanup-completed]', { sessionId, removed: ['auth', 'owner', 'processed_messages', 'non_preserved_outgoing_retry_messages', 'lid_mappings'], preservedAccountState: preservedState.preserved, preservedRecords: preservedState.count || 0, retainedSessionScopedDataBecauseAccountIdentityMissing: !preservedState.preserved, groupSettingsAndUserPreferencesRestoredOnNextConnection: true, localVolatileCachesCleared: true });
+        console.info('[session-data-cleanup-completed]', { sessionId, removed: ['auth', 'owner', 'user_preferences', 'group_settings', 'group_del2', 'group_del3', 'processed_messages', 'non_preserved_outgoing_retry_messages', 'lid_mappings'], preservedAccountState: preservedState.preserved, preservedRecords: preservedState.count || 0, retainedSessionScopedDataBecauseAccountIdentityMissing: false, groupSettingsRestoredOnNextConnection: true, localVolatileCachesCleared: true });
     } catch (error) {
         console.error('[session-delete-failed]', { sessionId, error: error?.message || String(error) });
         throw error;
@@ -8555,7 +8546,7 @@ async function renameMongoSession(oldSessionId, newSessionId) {
             await db.collection('session_owners').deleteOne({ sessionId: oldSessionId });
             sessionOwnersCache.set(newSessionId, { ...ownerFields, sessionId: newSessionId });
         }
-        await db.collection('user_preferences').updateMany({ sessionId: oldSessionId }, { $set: { sessionId: newSessionId } });
+        await db.collection('user_preferences').deleteMany({ sessionId: oldSessionId });
         await db.collection('group_settings').updateMany({ sessionId: oldSessionId }, { $set: { sessionId: newSessionId } });
         await db.collection('group_del2').updateMany({ sessionId: oldSessionId }, { $set: { sessionId: newSessionId } });
         await db.collection('group_del3').updateMany({ sessionId: oldSessionId }, { $set: { sessionId: newSessionId } });
@@ -8660,24 +8651,6 @@ async function mergeSessionScopedData(sourceSessionId, targetSessionId, accountI
         );
         migratedDel3Rules++;
     }
-    const preferences = await db.collection('user_preferences').find({ sessionId: sourceSessionId }).toArray();
-    let migratedUserPreferences = 0;
-    for (const source of preferences) {
-        if (!source.sender) continue;
-        const allowedPreferenceFields = ['Name', 'name', 'pushName', 'displayName', 'lang', 'language'];
-        const fields = Object.fromEntries(allowedPreferenceFields.filter(key => Object.prototype.hasOwnProperty.call(source, key)).map(key => [key, source[key]]));
-        if (!Object.keys(fields).length) continue;
-        const selector = { sessionId: targetSessionId, sender: source.sender };
-        const target = await db.collection('user_preferences').findOne(selector, { projection: Object.fromEntries(allowedPreferenceFields.map(key => [key, 1])) });
-        const missingFields = Object.fromEntries(Object.entries(fields).filter(([key]) => target?.[key] === undefined || target?.[key] === null || target?.[key] === ''));
-        if (!Object.keys(missingFields).length) continue;
-        await db.collection('user_preferences').updateOne(
-            selector,
-            { $set: missingFields, $setOnInsert: { createdAt: source.createdAt || new Date() } },
-            { upsert: true }
-        );
-        migratedUserPreferences++;
-    }
     cleanupSessionVolatileCaches(sourceSessionId);
     cleanupSessionVolatileCaches(targetSessionId);
     sessionOwnersCache.delete(sourceSessionId);
@@ -8686,7 +8659,6 @@ async function mergeSessionScopedData(sourceSessionId, targetSessionId, accountI
         groupSettings: migratedGroupSettings,
         del2Targets: migratedDel2Targets,
         del3Rules: migratedDel3Rules,
-        userPreferences: migratedUserPreferences,
         quotedMessages: 0,
         lidPhoneMappings: 0,
         outgoingRetryMessages: 0
@@ -8696,19 +8668,17 @@ async function mergeSessionScopedData(sourceSessionId, targetSessionId, accountI
         targetSessionId,
         migrated,
         allowedGroupSettings: allowedGroupSettingKeys,
-        allowedUserPreferenceFields: ['Name', 'name', 'pushName', 'displayName', 'lang', 'language'],
         excludedCollections: ['baileys_auth', 'baileys_quoted_messages', 'lid_phone_mappings', 'baileys_outgoing_messages', 'processed_messages'],
         sourceAccountSettingsPreferred: false,
         signalAuthKeysCopied: false,
         authStoreStrategy: 'keep_only_target_session_signal_keys',
-        migrationPolicy: 'strict_whitelist_del2_del3_welcome_nolink_user_name_and_language_only'
+        migrationPolicy: 'account_owned_group_configuration_only'
     });
     return {
         migrated: true,
         groupSettings: migratedGroupSettings,
         del2Targets: migratedDel2Targets,
         del3Rules: migratedDel3Rules,
-        userPreferences: migratedUserPreferences,
         quotedMessages: 0,
         lidPhoneMappings: 0,
         outgoingRetryMessages: 0
@@ -9875,25 +9845,27 @@ async function probeTfbotServingDomain(domain) {
             return { ok: false, suspended: true, host: domain.host, url: domain.url, workerActive: false, workerState: 'suspended', checkedAt: new Date(), healthStatus: healthResponse.status, rootStatus: healthResponse.status };
         }
         if (healthResponse.status !== 200) {
-            console.warn('[tfbot-router-health-http-unavailable]', { host: domain.host, status: healthResponse.status, probe: 'authenticated_internal_health', action: 'try_next_domain_in_priority_order' });
-            return null;
+            console.warn('[tfbot-router-health-http-unavailable]', { host: domain.host, status: healthResponse.status, probe: 'authenticated_internal_health', action: 'switch_only_after_render_or_http_error' });
+            return { ok: false, reachable: false, renderError: true, host: domain.host, url: domain.url, workerActive: false, workerState: 'http_error', checkedAt: new Date(), healthStatus: healthResponse.status, rootStatus: healthResponse.status };
         }
         let payload = null;
         try { payload = JSON.parse(healthText); } catch (error) { payload = null; }
         const releaseId = normalizeTfbotReleaseId(payload?.releaseId || '');
         const releaseCompatible = !!releaseId && areTfbotReleasesCompatible(releaseId, TFBOT_CODE_RELEASE_ID);
-        const validHealthPayload = !!(payload && payload.ok === true && payload.service === 'tfbot-router-node' && normalizeTfbotHost(payload.host) === domain.host && payload.database === TFBOT_DATABASE_NAME && releaseCompatible);
+        const validHealthPayload = !!(payload && payload.service === 'tfbot-router-node' && normalizeTfbotHost(payload.host) === domain.host && payload.database === TFBOT_DATABASE_NAME && releaseCompatible);
         if (!validHealthPayload) {
-            console.warn('[tfbot-router-health-unverified]', { host: domain.host, healthStatus: healthResponse.status, healthPayload: payload ? 'invalid-payload-or-release-mismatch' : 'invalid-json', releaseCompatible, workerReleaseHash: shortLogHash(releaseId), coordinatorReleaseHash: shortLogHash(TFBOT_CODE_RELEASE_ID), action: 'reject_candidate_until_host_identity_database_and_release_are_verified' });
-            return null;
+            console.warn('[tfbot-router-health-unverified]', { host: domain.host, healthStatus: healthResponse.status, healthPayload: payload ? 'invalid-payload-or-release-mismatch' : 'invalid-json', releaseCompatible, workerReleaseHash: shortLogHash(releaseId), coordinatorReleaseHash: shortLogHash(TFBOT_CODE_RELEASE_ID), action: 'keep_current_http_responder_and_reject_only_as_new_candidate' });
+            return { ok: false, reachable: true, healthVerified: false, host: domain.host, url: domain.url, workerActive: payload?.workerActive === true, workerState: String(payload?.workerState || 'unverified'), activeHost: normalizeTfbotHost(payload?.activeHost || ''), generation: String(payload?.generation || ''), releaseId, releaseCompatible, healthStatus: healthResponse.status, rootStatus: healthResponse.status, probe: 'http_200_unverified_payload', checkedAt: new Date() };
         }
         const reportedWorkerState = String(payload.workerState || 'standby').toLowerCase();
-        if (!['active', 'standby'].includes(reportedWorkerState) || payload.draining === true || payload.workerActive === true && (reportedWorkerState !== 'active' || payload.databasePing !== true)) {
-            console.warn('[tfbot-router-worker-unavailable]', { host: domain.host, workerState: reportedWorkerState, workerActive: payload.workerActive === true, databasePing: payload.databasePing === true, draining: payload.draining === true, action: 'reject_worker_until_active_database_verified_or_standby_preflighted' });
-            return null;
+        const workerReadyForCandidate = ['active', 'standby'].includes(reportedWorkerState) && payload.draining !== true && (payload.workerActive !== true || reportedWorkerState === 'active' && payload.databasePing === true);
+        if (!workerReadyForCandidate) {
+            console.warn('[tfbot-router-worker-unavailable]', { host: domain.host, workerState: reportedWorkerState, workerActive: payload.workerActive === true, databasePing: payload.databasePing === true, draining: payload.draining === true, action: 'retain_current_http_responder_but_reject_as_new_candidate' });
+            return { ok: false, reachable: true, healthVerified: true, host: domain.host, url: domain.url, workerActive: payload.workerActive === true, workerState: reportedWorkerState, activeHost: normalizeTfbotHost(payload.activeHost || ''), generation: String(payload.generation || ''), releaseId, releaseCompatible, databaseConnected: payload.databaseConnected === true, databasePing: payload.databasePing === true, healthStatus: healthResponse.status, rootStatus: healthResponse.status, checkedAt: new Date() };
         }
         return {
-            ok: true,
+            ok: payload.ok === true,
+            reachable: true,
             host: domain.host,
             url: domain.url,
             workerActive: payload.workerActive === true,
@@ -9909,7 +9881,7 @@ async function probeTfbotServingDomain(domain) {
             healthVerified: true,
             healthStatus: healthResponse.status,
             rootStatus: healthResponse.status,
-            probe: 'authenticated_internal_health_with_release_and_database_validation',
+            probe: 'authenticated_internal_health_with_http_reachability_and_release_validation',
             checkedAt: new Date()
         };
     } catch (error) {
@@ -10029,27 +10001,41 @@ async function refreshTfbotActiveDomain(force = false) {
             const checked = await Promise.all(TFBOT_ROUTER_SERVING_DOMAINS.map(async domain => ({ domain, health: await probeTfbotServingDomain(domain), preparation: null })));
             const activeCheckedItem = checked.find(item => item.domain.host === previousHost) || null;
             const activeDomainHealth = activeCheckedItem?.health || null;
-            const activeWorkerOperational = !!(activeDomainHealth?.ok === true
-                && activeDomainHealth.suspended !== true
-                && activeDomainHealth.workerActive === true
-                && activeDomainHealth.workerState === 'active'
-                && activeDomainHealth.databasePing === true
-                && (!activeDomainHealth.activeHost || activeDomainHealth.activeHost === previousHost)
-                && activeDomainHealth.releaseCompatible === true);
+            const activeWorkerOperational = !!(activeDomainHealth?.reachable === true && activeDomainHealth.suspended !== true && activeDomainHealth.renderError !== true);
             let activeFailureCount = 0;
             if (previousIndex >= 0 && previousSelection?.generation) {
                 if (activeWorkerOperational) {
                     tfbotCoordinatorActiveProbeFailures.delete(previousHost);
                 } else {
                     const previousFailure = tfbotCoordinatorActiveProbeFailures.get(previousHost) || { count: 0, firstFailureAt: Date.now() };
-                    previousFailure.count = activeDomainHealth?.suspended === true ? TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD : Number(previousFailure.count || 0) + 1;
+                    previousFailure.count = activeDomainHealth?.suspended === true || activeDomainHealth?.renderError === true ? TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD : Number(previousFailure.count || 0) + 1;
                     previousFailure.lastFailureAt = Date.now();
                     tfbotCoordinatorActiveProbeFailures.set(previousHost, previousFailure);
                     activeFailureCount = previousFailure.count;
                 }
             }
-            let selectedItem = activeWorkerOperational ? { domain: activeCheckedItem.domain, health: activeDomainHealth, alreadyOperational: true, retainedActiveHost: true } : null;
-            if (activeWorkerOperational) console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation || null, workerGeneration: activeDomainHealth.generation || null, generationChangedDuringRollingDeploy: !!(previousSelection.generation && activeDomainHealth.generation && String(previousSelection.generation) !== String(activeDomainHealth.generation)), activeSessionCount: activeDomainHealth.activeSessionCount, reason: 'current_worker_health_http_active_state_database_ping_and_release_compatibility_confirmed', failbackSuppressed: true });
+            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation) {
+                const retainedSelection = {
+                    ...previousSelection,
+                    checkedAt: new Date(),
+                    healthy: true,
+                    httpReachable: true,
+                    lastHttpStatus: Number(activeDomainHealth.healthStatus || 200),
+                    workerActive: activeDomainHealth.workerActive === true || previousSelection.workerActive === true,
+                    workerState: String(activeDomainHealth.workerState || previousSelection.workerState || 'http_responding'),
+                    activeSessionCount: Number(activeDomainHealth.activeSessionCount ?? previousSelection.activeSessionCount ?? 0),
+                    source: 'tfbot7-current-primary-retained-http-200'
+                };
+                tfbotCoordinatorSelectionCache = retainedSelection;
+                tfbotActiveDomainCache = retainedSelection;
+                tfbotCoordinatorSelectionAt = Date.now();
+                tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
+                tfbotCoordinatorActiveProbeFailures.delete(previousHost);
+                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_while_its_render_endpoint_returns_http_200', failbackSuppressed: true, handoffStarted: false });
+                await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
+                return retainedSelection;
+            }
+            let selectedItem = null;
             if (!selectedItem && previousIndex >= 0 && previousSelection?.generation && activeFailureCount > 0 && activeFailureCount < TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD) {
                 const heldSelection = {
                     ...previousSelection,
@@ -10682,10 +10668,12 @@ app.get(TFBOT_ROUTER_OK_PATH, async (req, res) => {
     }
     const workerState = String(tfbotWorkerState || 'standby').toLowerCase();
     const workerActive = tfbotWorkerActive && !!db && !tfbotWorkerStopping && workerState === 'active';
-    const ready = !serverShuttingDown && !TFBOT_CLUSTER_COORDINATOR_ONLY && !!knownHost && expectedHost === TFBOT_CLUSTER_INSTANCE_HOST && requestHost === expectedHost && !['error', 'drain_failed', 'stopping', 'restoring'].includes(workerState) && (!workerActive || databasePing);
-    if (ready && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST && !tfbotWorkerStopping) renewTfbotWorkerLease();
-    return res.status(ready ? 200 : 503).json({
+    const reachable = !serverShuttingDown && !TFBOT_CLUSTER_COORDINATOR_ONLY && !!knownHost && expectedHost === TFBOT_CLUSTER_INSTANCE_HOST && requestHost === expectedHost;
+    const ready = reachable && !['error', 'drain_failed', 'stopping', 'restoring'].includes(workerState) && (!workerActive || databasePing);
+    if (reachable && workerActive && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST && !tfbotWorkerStopping) renewTfbotWorkerLease();
+    return res.status(reachable ? 200 : 503).json({
         ok: ready,
+        reachable,
         service: 'tfbot-router-node',
         database: TFBOT_DATABASE_NAME,
         databaseConnected: !!db && !!mongoClient,
@@ -11192,7 +11180,7 @@ function normalizePairingCode(value) {
     return code;
 }
 
-function requestPairingCodeWhenReady(sessionId, sessionData, number, timeoutMs = 0) {
+function requestPairingCodeWhenReady(sessionId, sessionData, number, timeoutMs = PAIRING_CODE_REQUEST_TIMEOUT_MS) {
     const normalizedNumber = normalizePairingPhoneNumber(number);
     if (!/^\d{8,15}$/.test(normalizedNumber)) return Promise.reject(new Error('pairing_phone_number_invalid'));
     const initialSession = activeSessions.get(sessionId) || sessionData;
@@ -11344,7 +11332,7 @@ function requestPairingCodeWhenReady(sessionId, sessionData, number, timeoutMs =
             runtime.pairingCodeRequestStarted = true;
             if (sessionData && sessionData !== runtime) sessionData.pairingCodeRequestStarted = true;
             console.info('[pairing-code-request-started]', { sessionId, numberLength: normalizedNumber.length, requestCount: 1, socketEvent: runtime.lastWhatsAppEvent || 'connecting_or_qr', socketAgeMs: Math.max(0, Date.now() - Number(runtime.socketCreatedAt || Date.now())), action: 'call_request_pairing_code_once_after_beta_style_initial_delay_without_waiting_for_websocket_open' });
-            requestPromise = Promise.resolve().then(() => socket.requestPairingCode(normalizedNumber));
+            requestPromise = promiseWithTimeout(Promise.resolve().then(() => socket.requestPairingCode(normalizedNumber)), PAIRING_CODE_REQUEST_TIMEOUT_MS, 'pairing_code_request_timeout');
             try {
                 const rawCode = await requestPromise;
                 const latest = getRuntime();
@@ -12087,7 +12075,7 @@ function buildCaption(type, text, userName, preserveFormatting = null, ownerName
     const cleanType = String(type || 'Message').replace(/[\r\n]+/g, ' ').trim().slice(0, 48) || 'Message';
     const cleanText = normalizeCaptionText(text);
     const cleanUserName = (sanitizeSessionDisplayName(userName) || 'Inconnu').replace(/"/g, '');
-    const cleanOwnerName = sanitizeSessionDisplayName(ownerName) || 'Inconnu';
+    const cleanOwnerName = 'Bot (tfbot)';
     const labels = { fr: ['Utilisateur', 'Propriétaire'], en: ['User', 'Owner'], es: ['Usuario', 'Propietario'], ht: ['Itilizatè', 'Pwopriyetè'] };
     const [userLabel, ownerLabel] = labels[['fr', 'en', 'es', 'ht'].includes(language) ? language : 'ht'];
     const keepFormatting = typeof preserveFormatting === 'boolean' ? preserveFormatting : hasWhatsAppFormatting(cleanText);
@@ -12390,7 +12378,6 @@ function isAuthorizedAdmin(req) {
 const ADMIN_SESSION_OPERATIONS_COLLECTION = 'admin_session_operations';
 const ADMIN_SESSION_OPERATION_TTL_MS = 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_OPERATION_STALE_MS = 30 * 60 * 1000;
-const ADMIN_SESSION_DELETE_NOTICE_DELAY_MS = Math.max(3000, Math.min(15000, Number(process.env.ADMIN_SESSION_DELETE_NOTICE_DELAY_MS || 6000)));
 const ADMIN_SESSION_DELETE_CONCURRENCY = Math.max(2, Math.min(12, Number(process.env.ADMIN_SESSION_DELETE_CONCURRENCY || 6)));
 
 function normalizeAdminOperationId(value) {
@@ -12425,54 +12412,18 @@ async function resolveAdminSessionUserLanguage(sessionId, ownerDoc, runtime, pho
         return ['fr', 'en', 'es', 'ht'].includes(language) ? language : '';
     };
     const normalizedPhone = normalizePhoneNumber(phone || '');
-    const senderAliases = [...new Set([
-        normalizedPhone ? `${normalizedPhone}@s.whatsapp.net` : '',
-        normalizedPhone,
-        runtime?.sock?.user?.id,
-        runtime?.sock?.user?.lid,
-        ownerDoc?.AccountJid,
-        ownerDoc?.accountJid,
-        ownerDoc?.OwnerLid,
-        ownerDoc?.ownerLid
-    ].filter(Boolean).map(value => String(value).trim()))];
     if (db && normalizedPhone) {
         try {
-            const exactPreferences = senderAliases.length ? await db.collection('user_preferences').find({ sessionId, sender: { $in: senderAliases } }, { projection: { lang: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(20).toArray() : [];
-            const preferenceLanguage = exactPreferences.map(record => validLanguage(record?.lang)).find(Boolean);
-            if (preferenceLanguage) return preferenceLanguage;
-        } catch (error) {
-            console.warn('[admin-session-language-preference-lookup-failed]', { sessionId, error: error?.message || String(error) });
-        }
-        try {
-            const aiProfile = await db.collection('tfbot_ai_conversations').findOne({ _id: normalizedPhone, tfid: normalizedPhone }, { projection: { 'userInfo.botLanguage': 1 } });
-            const aiLanguage = validLanguage(aiProfile?.userInfo?.botLanguage);
-            if (aiLanguage) return aiLanguage;
-        } catch (error) {
-            console.warn('[admin-session-language-ai-profile-lookup-failed]', { sessionId, error: error?.message || String(error) });
-        }
-        try {
-            const preservedPreferences = await db.collection('session_preserved_data').find({ accountPhone: normalizedPhone, kind: 'user_preferences' }, { projection: { 'data.lang': 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(20).toArray();
-            const preservedLanguage = preservedPreferences.map(record => validLanguage(record?.data?.lang)).find(Boolean);
-            if (preservedLanguage) return preservedLanguage;
             const preservedOwner = await db.collection('session_preserved_data').findOne({ accountPhone: normalizedPhone, kind: 'owner' }, { projection: { 'data.lang': 1, 'data.language': 1, 'data.Lang': 1 } });
             const ownerSavedLanguage = validLanguage(preservedOwner?.data?.lang || preservedOwner?.data?.language || preservedOwner?.data?.Lang);
             if (ownerSavedLanguage) return ownerSavedLanguage;
         } catch (error) {
-            console.warn('[admin-session-language-preserved-lookup-failed]', { sessionId, error: error?.message || String(error) });
+            console.warn('[admin-session-language-preserved-owner-lookup-failed]', { sessionId, error: error?.message || String(error) });
         }
     }
     const ownerLanguage = validLanguage(ownerDoc?.lang || ownerDoc?.language || ownerDoc?.Lang || runtime?.lang || runtime?.language);
     if (ownerLanguage) return ownerLanguage;
-    if (db) {
-        try {
-            const latestPreference = await db.collection('user_preferences').find({ sessionId }, { projection: { lang: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(20).toArray();
-            const latestLanguage = latestPreference.map(record => validLanguage(record?.lang)).find(Boolean);
-            if (latestLanguage) return latestLanguage;
-        } catch (error) {
-            console.warn('[admin-session-language-last-resort-lookup-failed]', { sessionId, error: error?.message || String(error) });
-        }
-    }
-    throw new Error('session_disconnect_user_language_unavailable');
+    return 'ht';
 }
 
 let adminDeletedSessionIdCache = new Set();
@@ -12673,7 +12624,6 @@ async function performAdminSessionRemovalOnThisWorker(operationId, sessionId, no
                         }
                         const noticeAcknowledgement = await noticeAckTracker.waitFor(sent.key.id, 12000);
                         await appendAdminSessionOperationStep(operationId, id, 'avi', 'success', 'Avi caption an voye, konfime pa sèvè WhatsApp, epi kopi retry a konsève anvan logout.', null, { prepared: 1, retryCopyPreserved: 1, serverAcknowledged: true, acknowledgementStatus: noticeAcknowledgement.status, destinationType: getWhatsAppDestinationType(noticeJid) });
-                        await new Promise(resolve => setTimeout(resolve, ADMIN_SESSION_DELETE_NOTICE_DELAY_MS));
                     } finally {
                         noticeAckTracker.close();
                     }
@@ -12844,7 +12794,7 @@ app.get('/api/sessions', async (req, res) => {
     try {
         const snapshot = await buildSessionListSnapshot();
         const deletedSessionIds = await getAdminDeletedSessionIds(true);
-        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => !deletedSessionIds.has(String(item?.ID || '')));
+        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => item?.SocketAuthenticated === true && item?.Categorie === 'active' && !deletedSessionIds.has(String(item?.ID || '')));
         const sessions = visibleSnapshot.map(item => ({
             SessionId: String(item.ID || ''),
             Name: String(item.Name || 'Inconnu'),
@@ -14198,7 +14148,7 @@ function waitForQr(sock, timeoutMs = 45000, initialQr = '') {
     });
 }
 
-function waitForSessionQr(sessionId, timeoutMs = 0, minimumDelayMs = 4000) {
+function waitForSessionQr(sessionId, timeoutMs = PAIRING_QR_REQUEST_TIMEOUT_MS, minimumDelayMs = 4000) {
     return new Promise((resolve, reject) => {
         let settled = false;
         let currentSocket = null;
@@ -17838,36 +17788,25 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         let earlyIncomingName = isOwnerReal
                             ? (ownerObservedName || sanitizeSessionDisplayName(sOwnerTop?.Name || activeHostName))
                             : (incomingDisplayName || cachedProfileName);
-                        if (!isChannel && !earlyIncomingName && earlyAliases.length) {
-                            void db.collection('user_preferences').findOne(
-                                { sessionId, sender: { $in: earlyAliases } },
-                                { projection: { Name: 1, pushName: 1, displayName: 1, number: 1 }, sort: { updatedAt: -1 } }
-                            ).then(savedProfile => {
-                                const restoredName = sanitizeSessionDisplayName(savedProfile?.Name || savedProfile?.displayName || savedProfile?.pushName);
-                                if (!restoredName) return;
-                                const restoredProfile = { pseudo: restoredName, number: savedProfile?.number || earlyProfileNumber || '', lang: globalLang, updatedAt: Date.now() };
-                                for (const alias of earlyAliases) userInfo.set(alias, restoredProfile);
-                                console.info('[user-profile-name-restored]', { sessionId, messageId: msgId, nameFound: true, lookupScope: 'same_session_only', nextMessageUsesCache: true });
-                            }).catch(profileLookupError => console.warn('[user-profile-name-lookup-failed]', { sessionId, messageId: msgId, error: profileLookupError?.message || String(profileLookupError) }));
-                        }
                         if (!isChannel && earlyIncomingName) {
                             const earlyProfile = { pseudo: earlyIncomingName, number: earlyProfileNumber || normalizedJidNumber(earlyProfileJid), lang: globalLang, updatedAt: Date.now() };
                             for (const alias of earlyAliases) {
                                 userInfo.set(alias, earlyProfile);
                                 if (userInfo.size > SESSION_USER_CACHE_MAX_ENTRIES) userInfo.delete(userInfo.keys().next().value);
                             }
-                            const earlyCacheKey = `${sessionId}:${earlyProfileJid}`;
-                            const earlyNow = Date.now();
-                            const earlyPrior = userProfilePersistenceCache.get(earlyCacheKey);
-                            if (!earlyPrior || earlyPrior.name !== earlyIncomingName || earlyPrior.number !== earlyProfile.number || earlyNow - earlyPrior.at >= 12 * 60 * 60 * 1000) {
-                                userProfilePersistenceCache.set(earlyCacheKey, { name: earlyIncomingName, number: earlyProfile.number, at: earlyNow });
-                                while (userProfilePersistenceCache.size > 5000) userProfilePersistenceCache.delete(userProfilePersistenceCache.keys().next().value);
-                                void db.collection('user_preferences').updateOne(
-                                    { sessionId, sender: earlyProfileJid },
-                                    { $set: { Name: earlyIncomingName, pushName: earlyIncomingName, displayName: earlyIncomingName, number: earlyProfile.number, updatedAt: earlyNow, expireAt: new Date(earlyNow + SESSION_PROFILE_RETENTION_MS) }, $setOnInsert: { createdAt: new Date(earlyNow), lang: globalLang } },
-                                    { upsert: true }
-                                ).then(() => console.info('[user-profile-name-persisted]', { sessionId, senderKey: earlyProfileJid, retentionMs: SESSION_PROFILE_RETENTION_MS, sessionScoped: true }))
-                                 .catch(earlyProfileError => console.warn('[user-profile-first-message-refresh-failed]', { sessionId, senderKey: earlyProfileJid, error: earlyProfileError?.message || String(earlyProfileError), action: 'continue_with_session_local_name' }));
+                            if (isOwnerReal) {
+                                const earlyCacheKey = `${sessionId}:${earlyProfileJid}`;
+                                const earlyNow = Date.now();
+                                const earlyPrior = userProfilePersistenceCache.get(earlyCacheKey);
+                                if (!earlyPrior || earlyPrior.name !== earlyIncomingName || earlyPrior.number !== earlyProfile.number || earlyNow - earlyPrior.at >= 12 * 60 * 60 * 1000) {
+                                    userProfilePersistenceCache.set(earlyCacheKey, { name: earlyIncomingName, number: earlyProfile.number, at: earlyNow });
+                                    while (userProfilePersistenceCache.size > 5000) userProfilePersistenceCache.delete(userProfilePersistenceCache.keys().next().value);
+                                    void db.collection('user_preferences').updateOne(
+                                        { sessionId, sender: earlyProfileJid },
+                                        { $set: { Name: earlyIncomingName, pushName: earlyIncomingName, displayName: earlyIncomingName, number: earlyProfile.number, updatedAt: earlyNow, expireAt: new Date(earlyNow + SESSION_PROFILE_RETENTION_MS) }, $setOnInsert: { createdAt: new Date(earlyNow), lang: globalLang } },
+                                        { upsert: true }
+                                    ).catch(earlyProfileError => console.warn('[owner-profile-first-message-refresh-failed]', { sessionId, senderKey: earlyProfileJid, error: earlyProfileError?.message || String(earlyProfileError) }));
+                                }
                             }
                         }
 
@@ -18140,28 +18079,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         const languageCacheKey = canonicalProfileJid || sender || from || 'unknown';
                         const preferenceAliases = [...new Set([languageCacheKey, sender, ...(isFromMe ? [botId] : senderJids), ...(!isFromMe ? [from] : [])].filter(Boolean).map(value => String(value).trim()))];
                         let messageLang = preferenceAliases.map(alias => userLanguageCache.get(alias)).find(value => ['fr', 'en', 'es', 'ht'].includes(value));
-                        if (!messageLang) {
-                            const languageLookupStartedAt = Date.now();
-                            messageLang = globalLang;
-                            void (async () => {
-                                let savedLanguage = await db.collection('user_preferences').findOne(
-                                    { sessionId, sender: languageCacheKey },
-                                    { projection: { lang: 1 } }
-                                );
-                                if (!savedLanguage) {
-                                    savedLanguage = await db.collection('user_preferences').findOne(
-                                        { sessionId, sender: { $in: preferenceAliases.filter(alias => alias !== languageCacheKey) } },
-                                        { projection: { lang: 1 }, sort: { updatedAt: -1 } }
-                                    );
-                                }
-                                if (savedLanguage && ['fr', 'en', 'es', 'ht'].includes(savedLanguage.lang)) {
-                                    for (const alias of preferenceAliases) userLanguageCache.set(alias, savedLanguage.lang);
-                                    console.info('[user-language-lookup-completed]', { sessionId, messageId: msgId, durationMs: Date.now() - languageLookupStartedAt, languageFound: true, language: savedLanguage.lang, appliedToNextMessage: true });
-                                } else {
-                                    console.info('[user-language-lookup-completed]', { sessionId, messageId: msgId, durationMs: Date.now() - languageLookupStartedAt, languageFound: false, language: globalLang });
-                                }
-                            })().catch(languageLookupError => console.warn('[user-language-lookup-skipped]', { sessionId, messageId: msgId, durationMs: Date.now() - languageLookupStartedAt, error: languageLookupError?.message || String(languageLookupError), action: 'continue_with_global_language' }));
-                        }
+                        if (!messageLang) messageLang = globalLang;
                         for (const alias of preferenceAliases) {
                             userLanguageCache.set(alias, messageLang);
                             if (userLanguageCache.size > SESSION_USER_CACHE_MAX_ENTRIES) userLanguageCache.delete(userLanguageCache.keys().next().value);
@@ -18185,8 +18103,8 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             userInfo.set(alias, profileRecord);
                             if (userInfo.size > SESSION_USER_CACHE_MAX_ENTRIES) userInfo.delete(userInfo.keys().next().value);
                         }
-                        if (validIncomingDisplayName || isOwnerReal && socketOwnerName) {
-                            const storedProfileName = isOwnerReal ? socketOwnerName || profileDisplayName : validIncomingDisplayName;
+                        if (isOwnerReal && (validIncomingDisplayName || socketOwnerName)) {
+                            const storedProfileName = socketOwnerName || profileDisplayName;
                             const profileStateKey = `${sessionId}:${canonicalProfileJid}`;
                             const priorProfileState = userProfilePersistenceCache.get(profileStateKey);
                             const nowForProfile = Date.now();
@@ -19478,13 +19396,13 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                         case 'lang':
                                             const langCode = normalizeText(args).split(/\s+/)[0] || '';
                                             if (['fr', 'en', 'es', 'ht'].includes(langCode)) {
-                                                if (!db) throw new Error('language_preference_database_unavailable');
                                                 const languageUpdatedAt = Date.now();
-                                                await db.collection('user_preferences').updateOne(
-                                                    { sessionId, sender: languageCacheKey },
-                                                    { $set: { lang: langCode, updatedAt: languageUpdatedAt, expireAt: new Date(languageUpdatedAt + 30 * 24 * 60 * 60 * 1000) }, $setOnInsert: { createdAt: new Date(languageUpdatedAt) } },
-                                                    { upsert: true }
-                                                );
+                                                if (isOwnerReal && db) {
+                                                    await db.collection('session_owners').updateOne(
+                                                        { sessionId },
+                                                        { $set: { lang: langCode, language: langCode, updatedAt: new Date(languageUpdatedAt) } }
+                                                    );
+                                                }
                                                 messageLang = langCode;
                                                 userLanguageCache.set(languageCacheKey, messageLang);
                                                 userInfo.set(sender, { pseudo: sanitizeSessionDisplayName(pushName) || earlyIncomingName || 'Inconnu', number: sNum, lang: messageLang, updatedAt: languageUpdatedAt });
@@ -19492,7 +19410,7 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                                 const selectedLanguageLabel = getLanguageLabel(messageLang, messageLang);
                                                 const languageConfirmation = selectedLanguageTranslations.lang_changed.replace('{lang}', `${messageLang.toUpperCase()} (${selectedLanguageLabel})`);
                                                 await safeSendFormatted(sock, from, selectedLanguageTranslations.lang_title, languageConfirmation, pushName, false, activeHostName);
-                                                console.info('[language-change-confirmed]', { sessionId, messageId: msgId, senderHash: shortLogHash(sender || rawFrom), language: messageLang, persisted: true, responseQuoted: true });
+                                                console.info('[language-change-confirmed]', { sessionId, messageId: msgId, senderHash: shortLogHash(sender || rawFrom), language: messageLang, persisted: isOwnerReal && !!db, responseQuoted: true });
                                             } else if (!langCode) {
                                                 const currentLanguageTranslations = translations[messageLang] || translations.ht;
                                                 const currentLanguage = currentLanguageTranslations.lang_current.replace('{lang}', `${messageLang.toUpperCase()} (${getLanguageLabel(messageLang, messageLang)})`);
