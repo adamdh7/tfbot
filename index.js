@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r231-logo-same-directory-single-path';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r232-logo-media-cache-singleflight';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -12205,6 +12205,9 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const exactCaptionMode = typeof sendOptions.exactCaption === 'string';
     const ownerName = sanitizeSessionDisplayName(sendOptions.ownerName || sock?.user?.name || sock?.user?.notify || sock?.user?.verifiedName || '') || (sendOptions.commandFormat === true ? 'Inconnu' : 'Compte connecté');
     const language = sendOptions.language || 'ht';
+    const logoMediaUrl = typeof sendOptions.logoMediaUrl === 'string' ? sendOptions.logoMediaUrl.trim() : '';
+    const cacheLogoMedia = !!logoMediaUrl && sendOptions.skipImage !== true;
+    const logoMediaCacheKey = cacheLogoMedia ? `image:${logoMediaUrl}` : '';
     const preserveFormatting = sendOptions.preserveFormatting === true || hasWhatsAppFormatting(exactCaptionMode ? sendOptions.exactCaption : text);
     const fullCaption = exactCaptionMode ? normalizeCaptionText(sendOptions.exactCaption) : null;
     const selectedBodies = exactCaptionMode ? splitExactCaptionText(fullCaption, MAX_WHATSAPP_CAPTION_CHARS) : splitCaptionBodies(type, text, userName, MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting, ownerName, language);
@@ -12212,10 +12215,9 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const resolveCaption = body => exactCaptionMode ? body : buildCaption(type, body, userName, preserveFormatting, ownerName, language);
     const resolveMentions = body => Array.isArray(sendOptions.mentions) && sendOptions.mentions.length ? sendOptions.mentions.filter(mention => body.includes(`@${String(mention).split('@')[0]}`)) : [];
     const sendPayload = value => directPrivateCommandSend ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response') : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
-    const sendLegacyMediaPayload = value => queuedSendMessageLegacy(sock, jid, value, messageOptions, 0);
     let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
     if (sendOptions.skipImage === true) deliveryImageBuffer = null;
-    if (deliveryImageBuffer?.length && sendOptions.preserveSourceImage !== true) {
+    if (deliveryImageBuffer?.length && !cacheLogoMedia && sendOptions.preserveSourceImage !== true) {
         try {
             deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
         } catch (imageNormalizationError) {
@@ -12229,31 +12231,28 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const isMediaUploadRateLimit = error => /media upload failed on all hosts|request rate limit|rate.?limit|status code 429|\b429\b|status code 503|\b503\b|throttl|backing.?store|upload.*temporar/i.test(String(error?.message || error || ''));
     const delayForMediaRetry = ms => new Promise(resolve => setTimeout(resolve, ms));
     const sendImageWithFallback = async imagePayload => {
-        let firstError = null;
         try {
             const result = await sendPayload(imagePayload);
             if (!result?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed');
             return result;
-        } catch (error) {
-            firstError = error;
-            if (!isMediaUploadRateLimit(error)) throw error;
-            console.warn('[command-response-image-legacy-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), route: 'existing_queued_legacy_transport_with_verified_address_fallback', retryDelayMs: 10000, error: String(error?.message || error).slice(0, 260) });
-        }
-        await delayForMediaRetry(10000);
-        try {
-            const result = await sendLegacyMediaPayload(imagePayload);
-            if (!result?.key?.id) throw new Error('whatsapp_legacy_image_caption_send_unconfirmed');
-            console.info('[command-response-image-legacy-delivered]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), responseMessageId: result.key.id, fallback: 'existing_queued_legacy_transport' });
-            return result;
-        } catch (legacyError) {
-            if (!isMediaUploadRateLimit(legacyError)) throw legacyError;
-            console.warn('[command-response-image-legacy-retry]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), retryDelayMs: 10000, firstError: String(firstError?.message || firstError).slice(0, 180), error: String(legacyError?.message || legacyError).slice(0, 260) });
+        } catch (firstError) {
+            if (!isMediaUploadRateLimit(firstError)) throw firstError;
+            console.warn('[command-response-image-rate-limited]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), retryDelayMs: 10000, mediaCache: cacheLogoMedia ? 'stable_local_url' : 'disabled', error: String(firstError?.message || firstError).slice(0, 260) });
             await delayForMediaRetry(10000);
-            const result = await sendLegacyMediaPayload(imagePayload);
-            if (!result?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed_after_retries');
-            console.info('[command-response-image-legacy-delivered]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), responseMessageId: result.key.id, fallback: 'existing_queued_legacy_transport_second_attempt' });
-            return result;
+            const retryResult = await sendPayload(imagePayload);
+            if (!retryResult?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed_after_rate_limit_retry');
+            console.info('[command-response-image-retry-delivered]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, destinationType: getWhatsAppDestinationType(jid), responseMessageId: retryResult.key.id, mediaCache: cacheLogoMedia ? 'stable_local_url' : 'disabled' });
+            return retryResult;
         }
+    };
+    const sendCachedLogoImage = imagePayload => {
+        if (!cacheLogoMedia || tfbotBaileysMediaCacheStore.get(logoMediaCacheKey)) return sendImageWithFallback(imagePayload);
+        const queuedSend = tfbotCommandLogoMediaQueue.catch(() => {}).then(() => {
+            if (tfbotBaileysMediaCacheStore.get(logoMediaCacheKey)) return sendPayload(imagePayload);
+            return sendImageWithFallback(imagePayload);
+        });
+        tfbotCommandLogoMediaQueue = queuedSend.catch(() => {});
+        return queuedSend;
     };
     let lastResult = null;
     for (let index = 0; index < selectedBodies.length; index++) {
@@ -12261,9 +12260,9 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
         const mentionOptions = resolveMentions(selectedBodies[index]);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
         if (index === 0 && deliveryImageBuffer?.length) {
-            const imagePayload = { image: deliveryImageBuffer, caption, ...sendOptionsForPart };
+            const imagePayload = { image: cacheLogoMedia ? { url: logoMediaUrl } : deliveryImageBuffer, caption, ...sendOptionsForPart };
             try {
-                lastResult = await sendImageWithFallback(imagePayload);
+                lastResult = await sendCachedLogoImage(imagePayload);
                 continue;
             } catch (imageSendError) {
                 const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed|request rate limit|rate.?limit|429|503|throttl|backing.?store/i.test(String(imageSendError?.message || imageSendError));
@@ -12308,6 +12307,7 @@ async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 
 
 const logoPath = path.join(__dirname, 'adamdh7.png');
 const adamLogoBuffer = fs.readFileSync(logoPath);
+let tfbotCommandLogoMediaQueue = Promise.resolve();
 const tfbotBaileysMediaCache = new Map();
 const tfbotBaileysMediaCacheStore = {
     get(key) {
@@ -12959,7 +12959,7 @@ app.get('/list2', (req, res) => {
                         const lang = (doc && doc.lang && translations[doc.lang]) ? doc.lang : 'en';
                         const t = translations[lang];
                         const hostName = doc && doc.Name ? doc.Name : "Bot (tfbot)";
-                        await sendImageCaptioned(session.sock, session.number + '@s.whatsapp.net', adamLogoBuffer, t.disconnect_sys_title, t.disconnect_sys_msg, hostName);
+                        await sendImageCaptioned(session.sock, session.number + '@s.whatsapp.net', adamLogoBuffer, t.disconnect_sys_title, t.disconnect_sys_msg, hostName, { logoMediaUrl: logoPath });
                         await new Promise(resolve => setTimeout(resolve, 2500));
                     } catch (err) {}
                     try {
@@ -14422,7 +14422,7 @@ async function sendActionError(sock, jid, actionName, error, language, userName,
     const rawError = redactActionError(error);
     console.error('[action-error]', { action: String(actionName || 'Action'), error: rawError.slice(0, 1200) });
     const explanation = errorFallbackText(actionName, language, /(?:not-authorized|forbidden|permission|admin|403)/i.test(rawError) ? 'permission_or_admin' : /(?:timeout|timed out|abort)/i.test(rawError) ? 'timeout' : /(?:signal|decrypt|bad mac|websocket)/i.test(rawError) ? 'connection_or_encryption' : 'action_failure');
-    const sentResult = await sendImageCaptioned(sock, jid, adamLogoBuffer, actionName || 'Action', explanation, userName || 'Inconnu', sendOptions);
+    const sentResult = await sendImageCaptioned(sock, jid, adamLogoBuffer, actionName || 'Action', explanation, userName || 'Inconnu', { ...sendOptions, logoMediaUrl: logoPath });
     if (!sentResult?.key?.id) throw new Error('whatsapp_action_error_message_id_missing');
     return sentResult;
 }
@@ -14599,12 +14599,12 @@ function resolveIncomingMessageCommand(body, language, context = {}) {
 
 
 async function sendFormatted(sock, from, type, text, pushName, isAI = false, hostName = "Bot (tfbot)", sendOptions = {}) {
-    return sendImageCaptioned(sock, from, adamLogoBuffer, type, text, pushName || 'Inconnu', sendOptions);
+    return sendImageCaptioned(sock, from, adamLogoBuffer, type, text, pushName || 'Inconnu', { ...sendOptions, logoMediaUrl: logoPath });
 }
 
 async function sendPlainFormatted(sock, from, type, text, pushName, sendOptions = {}) {
     const ownerName = sanitizeSessionDisplayName(sendOptions.ownerName || sock?.user?.name || sock?.user?.notify || sock?.user?.verifiedName || '') || 'Inconnu';
-    return sendImageCaptioned(sock, from, adamLogoBuffer, type, text, pushName || 'Inconnu', { ...sendOptions, commandFormat: true, directSend: sendOptions.directSend === true, ownerName, language: sendOptions.language || 'ht', preserveSourceImage: true });
+    return sendImageCaptioned(sock, from, adamLogoBuffer, type, text, pushName || 'Inconnu', { ...sendOptions, commandFormat: true, directSend: sendOptions.directSend === true, ownerName, language: sendOptions.language || 'ht', preserveSourceImage: true, logoMediaUrl: logoPath });
 }
 
 async function waitForCredentialPersistence(sessionId, timeoutMs = 30000) {
@@ -16821,7 +16821,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         const finalRuntime = activeSessions.get(sessionId);
                         const finalSetting = await db.collection('group_settings').findOne({ sessionId, gjid }, { projection: { bienvenue: 1 } }).catch(() => null);
                         if (finalRuntime?.sock !== sock || !isAuthenticatedSocketOperational(finalRuntime, sock) || finalSetting?.bienvenue !== true) return;
-                        const welcomeResult = await sendImageCaptioned(sock, gjid, adamLogoBuffer, welcomeTitle, `*${welcomeTo} ${gSubject}*\n${usernamesText}`, hostNameToDisplay, { mentions: allParts });
+                        const welcomeResult = await sendImageCaptioned(sock, gjid, adamLogoBuffer, welcomeTitle, `*${welcomeTo} ${gSubject}*\n${usernamesText}`, hostNameToDisplay, { mentions: allParts, logoMediaUrl: logoPath });
                         console.info('[welcome-send-completed]', { sessionId, groupHash: shortLogHash(gjid), participantCount: allParts.length, confirmed: !!welcomeResult?.key?.id });
                     } catch (welcomeSendError) {
                         console.error('[welcome-send-failed]', { sessionId, groupHash: shortLogHash(gjid), error: welcomeSendError?.message || String(welcomeSendError) });
@@ -20941,6 +20941,9 @@ async function main() {
         imageUploadBasename: 'tfbot',
         commandLogoAssetPath: path.relative(process.cwd(), logoPath),
         commandLogoAssetBytes: Buffer.isBuffer(adamLogoBuffer) ? adamLogoBuffer.length : 0,
+        commandLogoMediaDelivery: 'local_file_url_with_baileys_media_cache',
+        commandLogoMediaCacheTtlMs: 21600000,
+        commandLogoMediaCacheSingleFlight: true,
         baileysVersion: TFBOT_BAILEYS_VERSION,
         pairingCodeProtocolPatchApplied: baileysPairingCodeProtocolPatchStatus.applied === true,
         companionRegRefreshPatchApplied: baileysCompanionRegRefreshPatchStatus.applied === true,
