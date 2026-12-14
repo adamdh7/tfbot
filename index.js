@@ -96,7 +96,7 @@ const TFBOT_DIAGNOSTIC_MEMORY_MAX_BYTES = 17 * 1024 * 1024;
 const TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES = 17000;
 const TFBOT_DIAGNOSTIC_QUEUE_MAX_BYTES = 17 * 1024 * 1024;
 const TFBOT_DIAGNOSTIC_LOG_FILE = path.join(__dirname, 'logs.txt');
-const TFBOT_DIAGNOSTIC_PRUNE_INTERVAL_MS = 60000;
+const TFBOT_DIAGNOSTIC_PRUNE_INTERVAL_MS = 70000;
 const tfbotOriginalConsole = { log: console.log.bind(console), info: console.info.bind(console), warn: console.warn.bind(console), error: console.error.bind(console), debug: console.debug.bind(console) };
 const tfbotDiagnosticSerialize = value => {
     try { return JSON.stringify(value, (key, item) => {
