@@ -82,6 +82,7 @@ function isSignalDecryptionFailure(args) {
 
 const crypto = require('crypto');
 const express = require('express');
+const https = require('https');
 const app = express();
 const pino = require('pino');
 const QRCode = require('qrcode');
@@ -2210,9 +2211,9 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-13-r225-stable-primary-message-drain';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r226-stream-logout-router-media';
 const PORT = process.env.PORT || 7000;
-const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim() || 'tfbot';
+const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
 const TFBOT_CLUSTER_HEALTH_PATH = '/__tfbot/cluster/health';
 const TFBOT_ROUTER_RESOLVE_PATH = '/__tfbot/router/resolve';
@@ -2271,6 +2272,7 @@ const TFBOT_CLUSTER_INSTANCE_URL = TFBOT_CLUSTER_INSTANCE_HOST ? `https://${TFBO
 const TFBOT_CLUSTER_LEASE_MS = Math.max(90000, Math.min(240000, Number(process.env.TFBOT_CLUSTER_LEASE_MS || 180000)));
 const TFBOT_CLUSTER_HEARTBEAT_MS = 30000;
 const TFBOT_CLUSTER_HEALTH_TIMEOUT_MS = 7000;
+const TFBOT_MEDIA_HTTPS_AGENT = new https.Agent({ keepAlive: true, keepAliveMsecs: 1000, maxSockets: 24, maxFreeSockets: 8, timeout: 45000, rejectUnauthorized: true });
 const TFBOT_CLUSTER_PRIVATE_NETWORK = String(process.env.TFBOT_CLUSTER_PRIVATE_NETWORK || '').toLowerCase() === 'true';
 const TFBOT_CLUSTER_HEALTH_CACHE_MS = Math.max(3000, Math.min(30000, Number(process.env.TFBOT_CLUSTER_HEALTH_CACHE_MS || 12000)));
 const TFBOT_CLUSTER_HEALTH_PROBE_LIMIT = Math.max(1, Math.min(6, Number(process.env.TFBOT_CLUSTER_HEALTH_PROBE_LIMIT || 3)));
@@ -2285,6 +2287,7 @@ const TFBOT_ROUTER_PROBE_TIMEOUT_MS = 4500;
 const TFBOT_ROUTER_COORDINATOR_TIMEOUT_MS = 5000;
 const TFBOT_CLUSTER_INSTANCE_ID = String(process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || `process-${process.pid}`).slice(0, 180);
 const TFBOT_CLUSTER_ENABLED = !!(TFBOT_CLUSTER_TOKEN && TFBOT_CLUSTER_INSTANCE_URL);
+if (TFBOT_CLUSTER_INSTANCE_HOST && !TFBOT_CLUSTER_TOKEN) throw new Error('TFBOT_CLUSTER_TOKEN is required for the TFBot Render cluster');
 let clusterInFlightRequests = 0;
 let clusterRegistrationAt = 0;
 let clusterRegistrationPromise = null;
@@ -7272,28 +7275,68 @@ async function useMongoAuthState(sessionId, expectExisting = false) {
     return { state: { creds, keys: keyStore, setAuthSocket, flushAuthWrites, getSignalTransactionState, waitForSignalTransactions }, saveCreds, flushAuthWrites };
 }
 
-function buildTfServerAiEventText(bodyText) {
-    let generationAnswer = '';
-    let streamError = '';
-    let generationComplete = false;
-    for (const line of String(bodyText || '').split(/\r?\n/)) {
-        const trimmedLine = String(line || '').trim();
-        if (!trimmedLine || trimmedLine.startsWith(':') || /^(?:event|id|retry):/i.test(trimmedLine)) continue;
-        const raw = trimmedLine.startsWith('data:') ? trimmedLine.slice(5).trim() : trimmedLine;
+function applyTfServerAiStreamEvent(event, state) {
+    const type = String(event?.type || '').toLowerCase();
+    if (type === 'clear') {
+        state.responseText = '';
+        state.finalContent = '';
+        state.finalReceived = false;
+        return;
+    }
+    if (type === 'response' || type === 'response_post_tool') {
+        if (typeof event?.content === 'string') state.responseText += event.content;
+        return;
+    }
+    if (type === 'image_result') {
+        const candidate = String(event?.url || event?.image_url || event?.result_url || '').trim();
+        if (candidate && event?.confirmed !== false) {
+            state.imageUrl = candidate;
+            state.imageUrlConfirmed = event?.confirmed === true;
+        }
+        if (typeof event?.final_message === 'string' && event.final_message.trim()) state.finalContent = event.final_message.trim();
+        return;
+    }
+    if (type === 'final') {
+        const candidate = String(event?.image_url || event?.url || '').trim();
+        if (candidate) state.imageUrl = candidate;
+        const finalValue = typeof event?.final_message === 'string' ? event.final_message : event?.content;
+        if (typeof finalValue === 'string' && finalValue.trim()) state.finalContent = finalValue.trim();
+        state.finalReceived = true;
+        return;
+    }
+    if (type === 'generation_end') {
+        state.generationEnd = event;
+        const candidate = String(event?.image_url || event?.url || '').trim();
+        if (candidate) state.imageUrl = candidate;
+        if (typeof event?.final_message === 'string' && event.final_message.trim()) state.finalContent = event.final_message.trim();
+        if (event?.error === true || event?.stopped === true || event?.done === false) state.streamError = String(event?.message || (event?.stopped ? 'generation_stopped' : 'generation_incomplete'));
+        return;
+    }
+    if (type === 'error') state.streamError = String(event?.message || event?.content || 'generation_failed');
+}
+
+function parseTfServerAiEventBody(bodyText) {
+    const state = { responseText: '', finalContent: '', finalReceived: false, imageUrl: '', imageUrlConfirmed: false, generationEnd: null, streamError: '', eventCount: 0 };
+    for (const sourceLine of String(bodyText || '').split(/\r?\n/)) {
+        const line = String(sourceLine || '').trim();
+        if (!line || line.startsWith(':') || /^(?:event|id|retry):/i.test(line)) continue;
+        const raw = line.startsWith('data:') ? line.slice(5).trim() : line;
         if (!raw || raw === '[DONE]') continue;
         let event;
         try { event = JSON.parse(raw); } catch (error) { continue; }
-        const type = String(event?.type || '').toLowerCase();
-        if (type === 'generation_end') {
-            generationComplete = event?.done === true;
-            if (event?.error === true || event?.stopped === true) streamError = String(event?.message || event?.final_message || 'generation_incomplete');
-            else if (typeof event?.final_message === 'string') generationAnswer = event.final_message;
-        } else if (type === 'error' || (type === 'final' && event?.error === true)) {
-            streamError = String(event?.message || event?.content || streamError || 'generation_failed');
-        }
+        if (!event || typeof event !== 'object') continue;
+        state.eventCount++;
+        applyTfServerAiStreamEvent(event, state);
     }
-    if (streamError) throw new Error(`tfserver_ai_generation_failed:${streamError.slice(0, 500)}`);
-    if (generationComplete && generationAnswer.trim()) return generationAnswer.trim();
+    return state;
+}
+
+function buildTfServerAiEventText(bodyText) {
+    const state = parseTfServerAiEventBody(bodyText);
+    if (state.streamError && !state.finalContent && !state.responseText && !state.imageUrl) throw new Error(`tfserver_ai_generation_failed:${state.streamError.slice(0, 500)}`);
+    const streamedText = String(state.finalContent || state.generationEnd?.final_message || state.responseText || '').trim();
+    if (streamedText) return streamedText;
+    if (state.imageUrl) return `![Generated Image](${state.imageUrl})`;
     try {
         const parsed = JSON.parse(String(bodyText || ''));
         if (parsed?.status === 'maintenance') throw new Error('tfserver_ai_maintenance');
@@ -7311,21 +7354,17 @@ async function readTfServerAiFinalStream(response) {
     const reader = response?.body?.getReader?.();
     if (!reader) {
         const bodyText = await response.text();
+        const state = parseTfServerAiEventBody(bodyText);
         const finalMessage = buildTfServerAiEventText(bodyText);
         let parsed = null;
         try { parsed = JSON.parse(bodyText); } catch (error) {}
-        const imageUrl = String(parsed?.image_url || parsed?.imageUrl || parsed?.url || parsed?.result?.url || '').trim();
-        if (!finalMessage && !imageUrl) throw new Error('tfserver_ai_stream_missing_final_message');
-        return { finalMessage: finalMessage || `![Generated Image](${imageUrl})`, imageUrl, eventCount: 0, generationDone: true };
+        const imageUrl = String(state.imageUrl || parsed?.image_url || parsed?.imageUrl || parsed?.url || parsed?.result?.url || '').trim();
+        if (!finalMessage && !imageUrl) throw new Error(state.streamError ? `tfserver_ai_generation_failed:${state.streamError.slice(0, 500)}` : 'tfserver_ai_stream_missing_final_message');
+        return { finalMessage: finalMessage || `![Generated Image](${imageUrl})`, imageUrl, eventCount: state.eventCount, generationDone: state.generationEnd?.done === true || state.finalReceived, imageUrlConfirmed: state.imageUrlConfirmed };
     }
     const decoder = new TextDecoder('utf-8');
     let pending = '';
-    let generationEnd = null;
-    let streamError = '';
-    let finalContent = '';
-    let imageUrl = '';
-    let imageUrlConfirmed = false;
-    let eventCount = 0;
+    const state = { responseText: '', finalContent: '', finalReceived: false, imageUrl: '', imageUrlConfirmed: false, generationEnd: null, streamError: '', eventCount: 0 };
     const consumeLine = line => {
         const trimmedLine = String(line || '').trim();
         if (!trimmedLine || trimmedLine.startsWith(':') || /^(?:event|id|retry):/i.test(trimmedLine)) return;
@@ -7333,32 +7372,9 @@ async function readTfServerAiFinalStream(response) {
         if (!raw || raw === '[DONE]') return;
         let event;
         try { event = JSON.parse(raw); } catch (error) { return; }
-        eventCount++;
-        const type = String(event?.type || '').toLowerCase();
-        if (type === 'image_result') {
-            const candidate = String(event?.url || event?.image_url || event?.result_url || '').trim();
-            if (candidate && event?.confirmed !== false) {
-                imageUrl = candidate;
-                imageUrlConfirmed = event?.confirmed === true;
-            }
-            if (typeof event?.final_message === 'string' && event.final_message.trim()) finalContent = event.final_message.trim();
-        } else if (type === 'final') {
-            if (event?.error === true) {
-                streamError = String(event?.message || event?.content || 'generation_failed');
-                return;
-            }
-            const candidate = String(event?.image_url || event?.url || '').trim();
-            if (candidate) imageUrl = candidate;
-            if (typeof event?.content === 'string' && event.content.trim()) finalContent = event.content.trim();
-            if (typeof event?.final_message === 'string' && event.final_message.trim()) finalContent = event.final_message.trim();
-        } else if (type === 'generation_end') {
-            generationEnd = event;
-            const candidate = String(event?.image_url || event?.url || '').trim();
-            if (candidate) imageUrl = candidate;
-            if (typeof event?.final_message === 'string' && event.final_message.trim()) finalContent = event.final_message.trim();
-        } else if (type === 'error' || (type === 'final' && event?.error === true)) {
-            streamError = String(event?.message || event?.content || 'generation_failed');
-        }
+        if (!event || typeof event !== 'object') return;
+        state.eventCount++;
+        applyTfServerAiStreamEvent(event, state);
     };
     try {
         while (true) {
@@ -7373,15 +7389,14 @@ async function readTfServerAiFinalStream(response) {
     } finally {
         try { reader.releaseLock(); } catch (error) {}
     }
-    if (streamError) throw new Error(`tfserver_ai_generation_failed:${streamError.slice(0, 500)}`);
-    if (!generationEnd && !imageUrlConfirmed) throw new Error('tfserver_ai_stream_closed_before_generation_end');
-    if (generationEnd && (generationEnd.error === true || generationEnd.stopped === true || generationEnd.done !== true) && !imageUrlConfirmed) {
-        throw new Error(`tfserver_ai_generation_incomplete:${String(generationEnd.message || (generationEnd.stopped ? 'generation_stopped' : 'generation_not_completed')).slice(0, 240)}`);
+    if (state.streamError && !state.finalContent && !state.responseText && !state.imageUrl) throw new Error(`tfserver_ai_generation_failed:${state.streamError.slice(0, 500)}`);
+    if (state.generationEnd && (state.generationEnd.error === true || state.generationEnd.stopped === true || state.generationEnd.done === false) && !state.finalContent && !state.responseText && !state.imageUrl) {
+        throw new Error(`tfserver_ai_generation_incomplete:${String(state.generationEnd.message || (state.generationEnd.stopped ? 'generation_stopped' : 'generation_not_completed')).slice(0, 240)}`);
     }
-    const finalMessage = String(generationEnd?.final_message || finalContent || (imageUrl ? `![Generated Image](${imageUrl})` : '')).trim();
-    if (!finalMessage && !imageUrl) throw new Error('tfserver_ai_generation_completed_without_final_message');
-    console.info('[tfserver-ai-stream-final-received]', { eventCount, finalLength: finalMessage.length, generationDone: generationEnd?.done === true, imageResultConfirmed: imageUrlConfirmed, imageUrlReceived: Boolean(imageUrl) });
-    return { finalMessage, imageUrl, eventCount, generationDone: generationEnd?.done === true, imageUrlConfirmed };
+    const finalMessage = String(state.finalContent || state.generationEnd?.final_message || state.responseText || (state.imageUrl ? `![Generated Image](${state.imageUrl})` : '')).trim();
+    if (!finalMessage && !state.imageUrl) throw new Error(state.streamError ? `tfserver_ai_generation_failed:${state.streamError.slice(0, 500)}` : 'tfserver_ai_generation_completed_without_final_message');
+    console.info('[tfserver-ai-stream-final-received]', { eventCount: state.eventCount, finalLength: finalMessage.length, generationDone: state.generationEnd?.done === true, finalReceived: state.finalReceived, responseChunks: state.responseText.length > 0, imageResultConfirmed: state.imageUrlConfirmed, imageUrlReceived: Boolean(state.imageUrl), completedWithoutGenerationEnd: !state.generationEnd });
+    return { finalMessage, imageUrl: state.imageUrl, eventCount: state.eventCount, generationDone: state.generationEnd?.done === true || state.finalReceived, imageUrlConfirmed: state.imageUrlConfirmed };
 }
 async function postTfServerAi(payload, timeoutMs = TFSERVER_AI_TIMEOUT_MS) {
     const controller = new AbortController();
@@ -7637,37 +7652,101 @@ async function callTfServerAiMessage(sessionId, userPhone, text, useSearch = fal
             ? { tfid, text: query, action: { name: 'search', params: { query } } }
             : { tfid, text: query };
         const aiResult = await postTfServerAi(payload, TFSERVER_AI_TIMEOUT_MS);
-        const answer = String(aiResult.finalMessage || buildTfServerAiEventText(aiResult.bodyText) || '').trim();
+        let answer = String(aiResult.finalMessage || buildTfServerAiEventText(aiResult.bodyText) || '').trim();
+        if (aiResult.imageUrl && !answer.includes(aiResult.imageUrl)) answer = [answer, `![Generated Image](${aiResult.imageUrl})`].filter(Boolean).join('\n\n');
         if (!answer) throw new Error('tfserver_ai_empty_response');
-        console.info('[tfserver-ai-request-completed]', { sessionId, conversationHash: shortLogHash(tfid), mode: useSearch ? 'search' : 'chat', inputLength: query.length, responseLength: answer.length, userInformationConfirmed: true, userInformationInitializedNow: profileState.initializedNow === true });
+        console.info('[tfserver-ai-request-completed]', { sessionId, conversationHash: shortLogHash(tfid), mode: useSearch ? 'search' : 'chat', inputLength: query.length, responseLength: answer.length, userInformationConfirmed: true, userInformationInitializedNow: profileState.initializedNow === true, generatedImageAttachedToReply: Boolean(aiResult.imageUrl) });
         return answer;
     });
 }
 
 function normalizeTfServerAiGeneratedImageLinks(value) {
     const source = String(value || '');
-    const generatedImageCount = (source.match(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+/gi) || []).length;
-    const text = source.replace(/!\[[^\]]*\]\((https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+)\)/gi, '$1');
-    return { text, generatedImageCount };
+    const candidates = source.match(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s<>\x27"`\])]+/gi) || [];
+    const imageUrls = [...new Set(candidates.map(item => String(item || '').replace(/[.,;!?]+$/g, '').trim()).filter(Boolean))];
+    const text = source
+        .replace(/!\[[^\]]*\]\((https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s)]+)\)/gi, '')
+        .replace(/https:\/\/bref\.adamdh7\.org\/(?!upload(?:\/confirm)?(?:\/|$))[^\s<>\x27"`\])]+/gi, '')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    return { text, imageUrls, generatedImageCount: imageUrls.length };
 }
 
 function formatTfServerAiWhatsAppText(value) {
     return String(value || '').replace(/https?:\/\/[^\s<>]+/g, url => `*_${url}_*`).trim();
 }
 
+async function downloadTfServerAiGeneratedImage(imageUrl) {
+    let url;
+    try { url = new URL(String(imageUrl || '')); } catch (error) { throw new Error('tfserver_ai_image_url_invalid'); }
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'bref.adamdh7.org' || !url.pathname || url.pathname === '/' || /^\/upload(?:\/confirm)?(?:\/|$)/i.test(url.pathname) || url.username || url.password) throw new Error('tfserver_ai_image_url_not_allowed');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    if (typeof timer.unref === 'function') timer.unref();
+    try {
+        const response = await fetch(url, { method: 'GET', headers: { Accept: 'image/*' }, redirect: 'error', cache: 'no-store', signal: controller.signal });
+        const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        const contentLength = Number(response.headers.get('content-length') || 0);
+        if (!response.ok || /^(?:text\/html|application\/json)/i.test(contentType) || contentLength > 8 * 1024 * 1024) throw new Error(`tfserver_ai_image_download_http_${response.status}`);
+        const downloaded = Buffer.from(await response.arrayBuffer());
+        if (!downloaded.length || downloaded.length > 8 * 1024 * 1024) throw new Error('tfserver_ai_image_download_size_invalid');
+        const detectedMime = detectImageMimeType(downloaded);
+        if (!String(detectedMime || '').startsWith('image/')) throw new Error('tfserver_ai_image_download_content_invalid');
+        const normalized = await normalizeOutgoingImageBuffer(downloaded);
+        const imageBuffer = Buffer.isBuffer(normalized) ? normalized : downloaded;
+        const mimeType = detectImageMimeType(imageBuffer);
+        if (!String(mimeType || '').startsWith('image/')) throw new Error('tfserver_ai_image_normalization_invalid');
+        return { imageBuffer, mimeType };
+    } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('tfserver_ai_image_download_timeout');
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function sendTfServerAiReply(sock, jid, answer, sendMessage, quotedMessage) {
     const normalized = normalizeTfServerAiGeneratedImageLinks(answer);
-    const replyText = formatTfServerAiWhatsAppText(normalized.text);
+    const replyText = formatTfServerAiWhatsAppText(normalized.text) || (normalized.imageUrls.length ? `Image générée : ${normalized.imageUrls.map(url => `*_${url}_*`).join('\n')}` : '');
     if (!replyText) throw new Error('tfserver_ai_response_empty_after_formatting');
     const sent = await sendMessage(sock, jid, { text: replyText }, { quoted: quotedMessage }, 180);
     if (!sent?.key?.id) throw new Error('tfserver_ai_text_send_unconfirmed');
-    return {
-        sent: true,
-        type: normalized.generatedImageCount ? 'text_with_generated_image_url' : 'text',
-        generatedImageCount: normalized.generatedImageCount
-    };
+    if (normalized.imageUrls.length) {
+        setImmediate(() => {
+            void (async () => {
+                let delivered = 0;
+                for (const imageUrl of normalized.imageUrls) {
+                    try {
+                        const media = await downloadTfServerAiGeneratedImage(imageUrl);
+                        let lastError = null;
+                        for (let attempt = 1; attempt <= 2; attempt++) {
+                            try {
+                                const imageSent = await sendMessage(sock, jid, { image: media.imageBuffer, mimetype: media.mimeType }, {}, 100);
+                                if (!imageSent?.key?.id) throw new Error('tfserver_ai_image_attachment_send_unconfirmed');
+                                delivered++;
+                                lastError = null;
+                                break;
+                            } catch (sendError) {
+                                lastError = sendError;
+                                if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1200));
+                            }
+                        }
+                        if (lastError) {
+                            console.warn('[tfserver-ai-image-attachment-failed]', { destinationType: getWhatsAppDestinationType(jid), imageUrlHost: 'bref.adamdh7.org', errorName: lastError?.name || 'Error', error: String(lastError?.message || lastError).slice(0, 360), retryCount: 2 });
+                            await sendMessage(sock, jid, { text: `L’image n’a pas pu être jointe automatiquement : *_${imageUrl}_*` }, {}, 100).catch(fallbackError => console.warn('[tfserver-ai-image-link-fallback-failed]', { error: String(fallbackError?.message || fallbackError).slice(0, 220) }));
+                        }
+                    } catch (error) {
+                        console.warn('[tfserver-ai-image-attachment-failed]', { destinationType: getWhatsAppDestinationType(jid), imageUrlHost: 'bref.adamdh7.org', errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 360), textFallbackAlreadySent: true });
+                        await sendMessage(sock, jid, { text: `Image générée : *_${imageUrl}_*` }, {}, 100).catch(() => {});
+                    }
+                }
+                console.info('[tfserver-ai-image-attachment-delivery]', { destinationType: getWhatsAppDestinationType(jid), requested: normalized.imageUrls.length, delivered, deliveryMode: 'background_after_text_confirmation', retryLimitPerImage: 2 });
+            })().catch(error => console.error('[tfserver-ai-image-attachment-task-failed]', { destinationType: getWhatsAppDestinationType(jid), error: String(error?.message || error).slice(0, 360) }));
+        });
+    }
+    return { sent: true, type: normalized.generatedImageCount ? 'text_with_generated_image_attachment_pending' : 'text', generatedImageCount: normalized.generatedImageCount, attachmentPending: normalized.generatedImageCount > 0 };
 }
-
 async function clearTfServerAiConversationForUser(sessionId, userPhone) {
     const normalizedSession = String(sessionId || '').trim();
     const tfid = normalizePhoneNumber(userPhone);
@@ -10014,7 +10093,16 @@ async function refreshTfbotActiveDomain(force = false) {
                     activeFailureCount = previousFailure.count;
                 }
             }
-            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation) {
+            const recoveredHigherPriority = previousIndex > 0
+                ? checked.find(item => {
+                    const candidateIndex = TFBOT_ROUTER_SERVING_DOMAINS.findIndex(domain => domain.host === item.domain.host);
+                    return candidateIndex >= 0 && candidateIndex < previousIndex && item.health?.ok === true && item.health?.reachable === true && item.health?.healthVerified === true && item.health?.suspended !== true && item.health?.renderError !== true;
+                }) || null
+                : null;
+            if (recoveredHigherPriority) {
+                console.info('[tfbot-router-higher-priority-host-recovered]', { previousHost, recoveredHost: recoveredHigherPriority.domain.host, previousIndex, recoveredPriority: recoveredHigherPriority.domain.priority, action: 'fail_back_to_first_healthy_higher_priority_worker' });
+            }
+            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation && !recoveredHigherPriority) {
                 const retainedSelection = {
                     ...previousSelection,
                     checkedAt: new Date(),
@@ -10031,7 +10119,7 @@ async function refreshTfbotActiveDomain(force = false) {
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                 tfbotCoordinatorActiveProbeFailures.delete(previousHost);
-                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_while_its_render_endpoint_returns_http_200', failbackSuppressed: true, handoffStarted: false });
+                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_while_its_render_endpoint_returns_http_200_and_no_higher_priority_worker_is_healthy', failbackSuppressed: false, handoffStarted: false });
                 await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
                 return retainedSelection;
             }
@@ -11656,7 +11744,7 @@ app.post('/upload-qr', async (req, res) => {
     }
 });
 
-const links_common = "*_Bot (tfbot)_* : https://bot.adamdh7.org\n*_Asistan (tfasistan)_* : https://asistan.adamdh7.org\n*_Brefs (tfbrefs)_* : https://bref.adamdh7.org\n*_Havox (tfhavox)_* : https://havox.sou.adamdh7.org\n*Chaine* : https://whatsapp.com/channel/0029Vb6WLps7oQhWrUlyPQ2m\n*Canal* : https://t.me/dh7adam\n*Pages* : https://m.facebook.com/dh7adam";
+const links_common = "*_Bot (tfbot)_* : https://bot.adamdh7.org\n*_D’H7 (dh7tf)_* : https://dh7.adamdh7.org\n*_Asistan (tfasistan)_* : https://asistan.adamdh7.org\n*_Brefs (tfbrefs)_* : https://bref.adamdh7.org\n*_Havox (tfhavox)_* : https://havox.sou.adamdh7.org\n*_Pxrnx (tfpxrnx)_* : https://pxrnx.adamdh7.org\n*Chaine* : https://whatsapp.com/channel/0029Vb6WLps7oQhWrUlyPQ2m\n*Canal* : https://t.me/dh7adam\n*Pages* : https://m.facebook.com/dh7adam";
 
 const translations = {
   fr: {
@@ -12075,12 +12163,12 @@ function buildCaption(type, text, userName, preserveFormatting = null, ownerName
     const cleanType = String(type || 'Message').replace(/[\r\n]+/g, ' ').trim().slice(0, 48) || 'Message';
     const cleanText = normalizeCaptionText(text);
     const cleanUserName = (sanitizeSessionDisplayName(userName) || 'Inconnu').replace(/"/g, '');
-    const cleanOwnerName = 'Bot (tfbot)';
+    const cleanOwnerName = '*_Bot (tfbot)_*';
     const labels = { fr: ['Utilisateur', 'Propriétaire'], en: ['User', 'Owner'], es: ['Usuario', 'Propietario'], ht: ['Itilizatè', 'Pwopriyetè'] };
     const [userLabel, ownerLabel] = labels[['fr', 'en', 'es', 'ht'].includes(language) ? language : 'ht'];
     const keepFormatting = typeof preserveFormatting === 'boolean' ? preserveFormatting : hasWhatsAppFormatting(cleanText);
     const content = cleanText ? (keepFormatting ? cleanText : `*_${cleanText}_*`) : '';
-    return `*○ ${cleanType}*\n\n*Bot (tfbot)*\n${userLabel} : "${cleanUserName}"\n${ownerLabel} : ${cleanOwnerName}${content ? `\n\n${content}` : ''}\n\n> *_Bot (tfbot)_*`;
+    return `*○ ${cleanType}*\n\n*Bot (tfbot)*\n${userLabel} : "${cleanUserName}"\n${ownerLabel} : ${cleanOwnerName}${content ? `\n\n${content}` : ''}\n\n> *_Bot (tfbot) https://bot.adamdh7.org_*`;
 }
 
 function splitCaptionBodies(type, text, userName, maxChars = MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting = null, ownerName = '', language = 'ht') {
@@ -12212,63 +12300,66 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const ownerName = sanitizeSessionDisplayName(sendOptions.ownerName || sock?.user?.name || sock?.user?.notify || sock?.user?.verifiedName || '') || (sendOptions.commandFormat === true ? 'Inconnu' : 'Compte connecté');
     const language = sendOptions.language || 'ht';
     const preserveFormatting = sendOptions.preserveFormatting === true || hasWhatsAppFormatting(exactCaptionMode ? sendOptions.exactCaption : text);
-    const fullCaption = exactCaptionMode
-        ? normalizeCaptionText(sendOptions.exactCaption)
-        : null;
-    const bodies = exactCaptionMode
-        ? splitExactCaptionText(fullCaption, MAX_WHATSAPP_CAPTION_CHARS)
-        : splitCaptionBodies(type, text, userName, MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting, ownerName, language);
-    const selectedBodies = bodies;
+    const fullCaption = exactCaptionMode ? normalizeCaptionText(sendOptions.exactCaption) : null;
+    const selectedBodies = exactCaptionMode ? splitExactCaptionText(fullCaption, MAX_WHATSAPP_CAPTION_CHARS) : splitCaptionBodies(type, text, userName, MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting, ownerName, language);
     const messageOptions = { ...(sendOptions.messageOptions || {}) };
     const resolveCaption = body => exactCaptionMode ? body : buildCaption(type, body, userName, preserveFormatting, ownerName, language);
-    const resolveMentions = body => Array.isArray(sendOptions.mentions) && sendOptions.mentions.length
-        ? sendOptions.mentions.filter(mention => body.includes(`@${String(mention).split('@')[0]}`))
-        : [];
-    const sendPayload = value => directPrivateCommandSend
-        ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response')
-        : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
-    let deliveryImageBuffer = Buffer.isBuffer(imageBuffer)
-        ? imageBuffer
-        : imageBuffer instanceof Uint8Array
-            ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength)
-            : null;
-    if (directPrivateCommandSend && deliveryImageBuffer?.length) {
-        const sourceBuffer = deliveryImageBuffer;
-        void normalizeOutgoingImageBuffer(sourceBuffer).then(normalized => {
-            if (normalized && normalized !== sourceBuffer) outgoingImageNormalizationCache.set(sourceBuffer, normalized);
-        }).catch(error => console.warn('[fast-send-image-normalization-background-failed]', { action: String(type || 'Message'), error: error?.message || String(error), sendWasNotBlocked: true }));
-    } else if (deliveryImageBuffer?.length) {
-        try {
-            deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
-        } catch (imageNormalizationError) {
+    const resolveMentions = body => Array.isArray(sendOptions.mentions) && sendOptions.mentions.length ? sendOptions.mentions.filter(mention => body.includes(`@${String(mention).split('@')[0]}`)) : [];
+    const sendPayload = value => directPrivateCommandSend ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response') : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
+    let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
+    if (sendOptions.skipImage === true) deliveryImageBuffer = null;
+    if (deliveryImageBuffer?.length) {
+        try { deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer); }
+        catch (imageNormalizationError) {
             console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageKeptAsUnavailable: true });
             deliveryImageBuffer = null;
         }
     }
-    if (!deliveryImageBuffer?.length) {
-        console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
-    }
+    if (!deliveryImageBuffer?.length && sendOptions.skipImage !== true) console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
     let lastResult = null;
     for (let index = 0; index < selectedBodies.length; index++) {
-        const body = selectedBodies[index];
-        const caption = resolveCaption(body);
-        const mentionOptions = resolveMentions(body);
+        const caption = resolveCaption(selectedBodies[index]);
+        const mentionOptions = resolveMentions(selectedBodies[index]);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
+        if (index === 0 && sendOptions.commandFormat === true && deliveryImageBuffer?.length) {
+            lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
+            const backgroundImage = deliveryImageBuffer;
+            const backgroundStartedAt = Date.now();
+            setImmediate(() => {
+                void (async () => {
+                    let lastError = null;
+                    for (let attempt = 1; attempt <= 2; attempt++) {
+                        try {
+                            const normalized = await normalizeOutgoingImageBuffer(backgroundImage);
+                            if (!normalized?.length) throw new Error('command_logo_normalization_empty');
+                            const imageResult = await queuedSendMessage(sock, jid, { image: normalized, mimetype: detectImageMimeType(normalized) }, messageOptions, 0);
+                            if (!imageResult?.key?.id) throw new Error('command_logo_send_unconfirmed');
+                            console.info('[command-response-logo-delivered]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), responseMessageId: imageResult.key.id, durationMs: Date.now() - backgroundStartedAt, attempt, deliveryMode: 'background_after_text_confirmation' });
+                            return;
+                        } catch (error) {
+                            lastError = error;
+                            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1200));
+                        }
+                    }
+                    console.warn('[command-response-logo-delivery-failed]', { action: String(type || 'Message'), destinationType: getWhatsAppDestinationType(jid), errorName: lastError?.name || 'Error', error: String(lastError?.message || lastError).slice(0, 300), retryCount: 2, textAlreadyDelivered: true });
+                })().catch(error => console.warn('[command-response-logo-task-failed]', { error: String(error?.message || error).slice(0, 280) }));
+            });
+            continue;
+        }
         if (index === 0 && deliveryImageBuffer?.length) {
             try {
                 lastResult = await sendPayload({ image: deliveryImageBuffer, caption, ...sendOptionsForPart });
                 continue;
             } catch (sendError) {
-                const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media/i.test(String(sendError?.message || sendError));
+                const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media upload failed/i.test(String(sendError?.message || sendError));
                 if (!mediaPayloadFailure) throw sendError;
-                console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: sendError?.name || 'Error', error: String(sendError?.message || sendError).slice(0, 300), fallback: 'send_formatted_caption_as_text_then_preserve_remaining_parts' });
+                console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: sendError?.name || 'Error', error: String(sendError?.message || sendError).slice(0, 300), fallback: 'send_formatted_caption_as_text' });
             }
         }
         lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
     }
     return lastResult;
 }
-
 async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 2200) {
     if (typeof sock?.profilePictureUrl !== 'function') return null;
     let pictureUrl = '';
@@ -12532,138 +12623,130 @@ async function createAdminSessionOperation(operationId, type, sessionIds) {
     adminDeletedSessionIdCacheAt = Date.now();
 }
 
-function createWhatsAppMessageServerAckTracker(sock) {
-    let targetMessageId = '';
-    let matchedUpdate = null;
-    let resolveAck;
-    const earlyUpdates = new Map();
-    const ackPromise = new Promise(resolve => { resolveAck = resolve; });
-    const isServerAcknowledgement = update => {
-        if (update?.error) return true;
-        const status = Number(update?.status);
-        return Number.isFinite(status) && status >= 2 && status <= 5;
-    };
-    const listener = updates => {
-        for (const item of Array.isArray(updates) ? updates : []) {
-            const updateId = String(item?.key?.id || '').trim();
-            const update = item?.update || {};
-            if (!updateId || !isServerAcknowledgement(update)) continue;
-            if (targetMessageId && updateId === targetMessageId) {
-                matchedUpdate = update;
-                resolveAck(update);
-            } else if (!targetMessageId) {
-                earlyUpdates.set(updateId, update);
-                while (earlyUpdates.size > 150) earlyUpdates.delete(earlyUpdates.keys().next().value);
-            }
-        }
-    };
-    sock.ev.on('messages.update', listener);
-    return {
-        waitFor: async (messageId, timeoutMs = 12000) => {
-            targetMessageId = String(messageId || '').trim();
-            if (!targetMessageId) throw new Error('whatsapp_message_ack_id_missing');
-            if (!matchedUpdate && earlyUpdates.has(targetMessageId)) {
-                matchedUpdate = earlyUpdates.get(targetMessageId);
-                resolveAck(matchedUpdate);
-            }
-            const acknowledgement = matchedUpdate || await promiseWithTimeout(ackPromise, timeoutMs, 'WhatsApp server message acknowledgement');
-            const status = Number(acknowledgement?.status);
-            if (acknowledgement?.error || !Number.isFinite(status) || status < 2 || status > 5) {
-                const reason = acknowledgement?.error?.message || `status_${String(acknowledgement?.status ?? 'missing')}`;
-                throw new Error(`whatsapp_message_not_server_acknowledged:${reason}`);
-            }
-            return { acknowledgement, status };
-        },
-        close: () => {
-            try {
-                if (typeof sock.ev.off === 'function') sock.ev.off('messages.update', listener);
-                else if (typeof sock.ev.removeListener === 'function') sock.ev.removeListener('messages.update', listener);
-            } catch (error) {}
-            earlyUpdates.clear();
-        }
-    };
-}
-
-async function performAdminSessionRemovalOnThisWorker(operationId, sessionId, noticeKind = 'single', allowNoticeFailure = false) {
+async function performAdminSessionRemovalOnThisWorker(operationId, sessionId, noticeKind = 'single') {
     const id = String(sessionId || '').trim();
-    let runtime = null;
+    let runtime = id ? activeSessions.get(id) || null : null;
+    let noticeSent = false;
+    const recordStep = (...args) => appendAdminSessionOperationStep(operationId, id, ...args).catch(stepError => {
+        console.warn('[admin-session-operation-progress-save-failed]', { sessionId: id || null, stage: String(args[0] || 'unknown'), error: String(stepError?.message || stepError).slice(0, 220), logoutIndependent: true });
+        return null;
+    });
     try {
-        if (!id || !db) throw new Error('session_or_database_unavailable');
-        await appendAdminSessionOperationStep(operationId, id, 'kòmanse', 'running', 'Operasyon an kòmanse pou kont sa a.');
-        const ownerDoc = await db.collection('session_owners').findOne({ sessionId: id }).catch(() => null);
-        runtime = activeSessions.get(id) || null;
+        if (!id) throw new Error('session_id_unavailable');
+        if (runtime) runtime.adminDeletionInProgress = true;
+        await recordStep('kòmanse', 'running', 'Operasyon an kòmanse pou kont sa a.');
+        const ownerDoc = db ? await db.collection('session_owners').findOne({ sessionId: id }).catch(error => {
+            console.warn('[admin-session-owner-record-read-failed]', { sessionId: id, error: String(error?.message || error).slice(0, 220), logoutIndependent: true });
+            return null;
+        }) : null;
+        if (!runtime) runtime = activeSessions.get(id) || null;
+        if (runtime) runtime.adminDeletionInProgress = true;
+        const socket = runtime?.sock || null;
         const isBulk = noticeKind === 'bulk';
-        const canSend = !!(runtime?.sock && isAuthenticatedSocketOperational(runtime, runtime.sock));
+        const canSend = !!(socket && isAuthenticatedSocketOperational(runtime, socket));
         if (canSend) {
-            runtime.adminDeletionInProgress = true;
-            const phone = getAuthenticatedPhoneNumber(runtime.sock.user || null, runtime.authState?.creds || null)
+            const phone = getAuthenticatedPhoneNumber(socket.user || null, runtime.authState?.creds || null)
                 || normalizePhoneNumber(runtime.number || ownerDoc?.Number || ownerDoc?.number || ownerDoc?.PairingNumber || ownerDoc?.AccountJid || '');
-            const language = await resolveAdminSessionUserLanguage(id, ownerDoc, runtime, phone);
-            if (!/^\d{6,20}$/.test(phone) || /^0+$/.test(phone)) {
-                const message = 'Nimewo WhatsApp pou voye avi a pa disponib.';
-                await appendAdminSessionOperationStep(operationId, id, 'avi', 'warning', message, 'whatsapp_number_unavailable', { noticeFailed: 1 });
-                if (!allowNoticeFailure) throw new Error('session_disconnect_notice_phone_unavailable');
-            } else {
+            try {
+                const language = await resolveAdminSessionUserLanguage(id, ownerDoc, runtime, phone);
+                if (!/^\d{6,20}$/.test(phone) || /^0+$/.test(phone)) throw new Error('session_disconnect_notice_phone_unavailable');
                 const notice = getAdminSessionNotice(language, isBulk ? 'bulk' : 'single');
-                const displayName = sanitizeSessionDisplayName(runtime.sock.user?.name || runtime.sock.user?.notify || runtime.sock.user?.verifiedName || ownerDoc?.Name || ownerDoc?.name || 'Inconnu') || 'Inconnu';
+                const displayName = sanitizeSessionDisplayName(socket.user?.name || socket.user?.notify || socket.user?.verifiedName || ownerDoc?.Name || ownerDoc?.name || 'Inconnu') || 'Inconnu';
                 const formattedNotice = normalizeCaptionText(notice.content);
-                try {
-                    const exactDisconnectCaption = buildCaption(notice.title, formattedNotice, displayName, true, 'Bot (tfbot)', language);
-                    const ownLid = getAuthenticatedLid(runtime.sock.user || null, runtime.authState?.creds || null);
-                    const phoneJid = `${phone}@s.whatsapp.net`;
-                    const noticeJid = ownLid || phoneJid;
-                    const noticeAckTracker = createWhatsAppMessageServerAckTracker(runtime.sock);
-                    try {
-                        const sent = await sendImageCaptioned(runtime.sock, noticeJid, adamLogoBuffer, notice.title, formattedNotice, displayName, { ownerName: 'Bot (tfbot)', language, exactCaption: exactDisconnectCaption });
-                        if (!sent?.key?.id || !sent?.message) throw new Error('session_disconnect_notice_send_not_confirmed');
-                        const noticePersisted = await persistOutgoingRetryMessage(id, noticeJid, sent, [phoneJid, ownLid, runtime.sock.user?.id, runtime.sock.user?.phoneNumber, sent.key?.remoteJidAlt].filter(Boolean), phone, runtime.sock.user?.id || runtime.sock.user?.phoneNumber || '', ownLid, 'admin_disconnect_notice');
-                        if (!noticePersisted) {
-                            const persistenceError = new Error('session_disconnect_notice_retry_persistence_failed');
-                            persistenceError.disconnectNoticeRetryPersistenceFailed = true;
-                            throw persistenceError;
-                        }
-                        const noticeAcknowledgement = await noticeAckTracker.waitFor(sent.key.id, 12000);
-                        await appendAdminSessionOperationStep(operationId, id, 'avi', 'success', 'Avi caption an voye, konfime pa sèvè WhatsApp, epi kopi retry a konsève anvan logout.', null, { prepared: 1, retryCopyPreserved: 1, serverAcknowledged: true, acknowledgementStatus: noticeAcknowledgement.status, destinationType: getWhatsAppDestinationType(noticeJid) });
-                    } finally {
-                        noticeAckTracker.close();
-                    }
-                } catch (noticeError) {
-                    await appendAdminSessionOperationStep(operationId, id, 'avi', 'warning', 'Mesaj avètisman an pa t kapab konfime oswa konsève.', noticeError?.message || String(noticeError), { noticeFailed: 1 });
-                    if (noticeError?.disconnectNoticeRetryPersistenceFailed || !allowNoticeFailure) throw noticeError;
-                }
+                const exactDisconnectCaption = buildCaption(notice.title, formattedNotice, displayName, true, '*_Bot (tfbot)_*', language);
+                const ownLid = getAuthenticatedLid(socket.user || null, runtime.authState?.creds || null);
+                const noticeJid = ownLid || `${phone}@s.whatsapp.net`;
+                const sent = await sendImageCaptioned(socket, noticeJid, null, notice.title, formattedNotice, displayName, { ownerName: '*_Bot (tfbot)_*', language, exactCaption: exactDisconnectCaption, commandFormat: true, directSend: true, skipImage: true });
+                if (!sent?.key?.id || !sent?.message) throw new Error('session_disconnect_notice_send_not_confirmed');
+                noticeSent = true;
+                const persistenceTask = persistOutgoingRetryMessage(id, noticeJid, sent, [noticeJid, `${phone}@s.whatsapp.net`, ownLid, socket.user?.id, socket.user?.phoneNumber, sent.key?.remoteJidAlt].filter(Boolean), phone, socket.user?.id || socket.user?.phoneNumber || '', ownLid, 'admin_disconnect_notice');
+                persistenceTask.then(persisted => {
+                    if (!persisted) console.warn('[admin-session-disconnect-retry-copy-not-persisted]', { sessionId: id, messageId: sent.key.id, logoutAlreadyStarted: true });
+                }).catch(persistenceError => console.warn('[admin-session-disconnect-retry-copy-failed]', { sessionId: id, error: String(persistenceError?.message || persistenceError).slice(0, 240), logoutAlreadyStarted: true }));
+                console.info('[admin-session-disconnect-notice-send-confirmed]', { sessionId: id, messageId: sent.key.id, destinationType: getWhatsAppDestinationType(noticeJid), acknowledgementWaitSkipped: true, logoutImmediatelyAfterSend: true });
+            } catch (noticeError) {
+                console.warn('[admin-session-disconnect-notice-failed]', { sessionId: id, error: String(noticeError?.message || noticeError).slice(0, 300), logoutContinues: true });
+                void recordStep('avi', 'warning', 'Avi an pa t kapab voye; logout la ap kontinye.', noticeError?.message || String(noticeError), { noticeFailed: 1 });
             }
         } else {
-            await appendAdminSessionOperationStep(operationId, id, 'avi', 'info', 'Kont lan deja dekonekte oswa pa gen yon sesyon WhatsApp aktif pou resevwa avi a.');
+            console.info('[admin-session-disconnect-notice-skipped]', { sessionId: id, reason: 'socket_not_authenticated_or_not_operational', logoutContinues: true });
+            void recordStep('avi', 'info', 'Kont lan pa gen yon koneksyon WhatsApp aktif pou resevwa avi a.');
         }
-        if (runtime?.sock) {
-            const socket = runtime.sock;
+        if (socket) {
             runtime.adminDeletionInProgress = true;
+            const logoutStartedAt = Date.now();
+            let logoutError = null;
+            const logoutAttempt = Promise.resolve().then(() => socket.logout());
+            logoutAttempt.catch(error => { logoutError = error; });
+            let timeoutHandle = null;
             try {
-                await Promise.race([Promise.resolve().then(() => socket.logout()), new Promise(resolve => setTimeout(resolve, 7000))]);
-            } catch (logoutError) {
-                await appendAdminSessionOperationStep(operationId, id, 'dekoneksyon', 'warning', 'WhatsApp pa t konfime logout la; fèmen koneksyon an dirèkteman.', logoutError?.message || String(logoutError));
+                await Promise.race([
+                    logoutAttempt,
+                    new Promise((_, reject) => {
+                        timeoutHandle = setTimeout(() => reject(new Error('whatsapp_logout_timeout')), 2500);
+                        if (typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
+                    })
+                ]);
+            } catch (error) {
+                logoutError = error;
+            } finally {
+                if (timeoutHandle) clearTimeout(timeoutHandle);
             }
-            try { socket.ws?.close?.(); } catch (closeError) {}
+            let fenced = false;
+            try {
+                fenced = await closeSessionSocketWithoutAuthFlush(id, 'admin_session_removal', { status: 'deconnecte', scheduleRetry: false });
+            } catch (closeError) {
+                logoutError = logoutError || closeError;
+            }
+            if (!fenced) {
+                if (activeSessions.get(id) === runtime) {
+                    runtime.status = 'deconnecte';
+                    runtime.active = false;
+                    runtime.lastWhatsAppEvent = 'close';
+                    runtime.lastWhatsAppEventAt = new Date();
+                    runtime.sock = null;
+                }
+                try { socket.ev?.removeAllListeners?.(); } catch (listenerError) {}
+                try { socket.ws?.close?.(); } catch (closeError) {}
+                await releaseSessionRuntimeLock(id).catch(releaseError => console.warn('[admin-session-runtime-lock-release-failed]', { sessionId: id, error: String(releaseError?.message || releaseError).slice(0, 220) }));
+            }
+            if (activeSessions.get(id) === runtime) {
+                runtime.status = 'deconnecte';
+                runtime.active = false;
+                runtime.lastWhatsAppEvent = 'close';
+                runtime.lastWhatsAppEventAt = new Date();
+                runtime.sock = null;
+            }
+            if (logoutError) console.warn('[admin-session-whatsapp-logout-forced-close]', { sessionId: id, error: String(logoutError?.message || logoutError).slice(0, 240), noticeSent, elapsedMs: Date.now() - logoutStartedAt });
+            else console.info('[admin-session-whatsapp-logout-completed]', { sessionId: id, noticeSent, elapsedMs: Date.now() - logoutStartedAt, retryScheduled: false });
+            await recordStep('dekoneksyon', 'success', 'Koneksyon WhatsApp la fèmen; logout la pa t tann okenn accusé de réception.');
+        } else if (runtime) {
             runtime.status = 'deconnecte';
             runtime.active = false;
-            runtime.lastWhatsAppEvent = 'close';
-            runtime.lastWhatsAppEventAt = new Date();
             runtime.sock = null;
-            await appendAdminSessionOperationStep(operationId, id, 'dekoneksyon', 'success', 'Koneksyon WhatsApp la fèmen.');
         }
-        await appendAdminSessionOperationStep(operationId, id, 'netwayaj', 'running', 'Ap retire kalifikasyon ak done sesyon an.');
+        await recordStep('netwayaj', 'running', 'Ap retire kalifikasyon ak done sesyon an.');
         await deleteMongoSession(id);
-        await appendAdminSessionOperationStep(operationId, id, 'netwayaj', 'success', 'Done sesyon an efase epi verifikasyon an fini.', null, { deleted: 1 });
-        return { ok: true, sessionId: id, deleted: true };
+        await recordStep('netwayaj', 'success', 'Done sesyon an efase epi verifikasyon an fini.', null, { deleted: 1 });
+        return { ok: true, sessionId: id, deleted: true, noticeSent, loggedOut: true };
     } catch (error) {
-        if (runtime && activeSessions.get(id) === runtime && runtime.adminDeletionInProgress === true && runtime.sock && isAuthenticatedSocketOperational(runtime, runtime.sock)) runtime.adminDeletionInProgress = false;
-        await appendAdminSessionOperationStep(operationId, id, 'erè', 'failed', 'Operasyon an pa t rive fini pou kont sa a.', error?.message || String(error), { failed: 1 });
+        if (runtime && activeSessions.get(id) === runtime && runtime.adminDeletionInProgress === true) {
+            const socket = runtime.sock;
+            runtime.status = 'deconnecte';
+            runtime.active = false;
+            runtime.sock = null;
+            if (socket) {
+                try { socket.ev?.removeAllListeners?.(); } catch (listenerError) {}
+                try { socket.ws?.close?.(); } catch (closeError) {}
+            }
+            await releaseSessionRuntimeLock(id).catch(() => {});
+        }
+        await recordStep('erè', 'failed', 'Operasyon an pa t rive fini pou kont sa a.', error?.message || String(error), { failed: 1 });
         error.adminOperationRecorded = true;
         throw error;
     }
 }
-
-async function performAdminSessionRemovalOnOwner(operationId, sessionId, noticeKind = 'single', allowNoticeFailure = false) {
+async function performAdminSessionRemovalOnOwner(operationId, sessionId, noticeKind = 'single') {
     const id = String(sessionId || '').trim();
     const owner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerLeaseUntil: 1 } }).catch(() => null);
     const ownerId = String(owner?.ownerInstanceId || '').trim();
@@ -12681,7 +12764,7 @@ async function performAdminSessionRemovalOnOwner(operationId, sessionId, noticeK
             const response = await fetch(new URL('/__tfbot/admin/session-delete', target.origin), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TFBOT_REQUEST_TOKEN}`, 'X-TFBOT-Cluster-Token': TFBOT_CLUSTER_TOKEN, 'X-TFBOT-Cluster-Hop': '1', Accept: 'application/json' },
-                body: JSON.stringify({ operationId, sessionId: id, noticeKind, allowNoticeFailure }),
+                body: JSON.stringify({ operationId, sessionId: id, noticeKind }),
                 cache: 'no-store',
                 redirect: 'manual',
                 signal: controller.signal
@@ -12700,12 +12783,12 @@ async function performAdminSessionRemovalOnOwner(operationId, sessionId, noticeK
             clearTimeout(timer);
         }
     }
-    return performAdminSessionRemovalOnThisWorker(operationId, id, noticeKind, allowNoticeFailure);
+    return performAdminSessionRemovalOnThisWorker(operationId, id, noticeKind);
 }
 
 async function runAdminSingleSessionOperation(operationId, sessionId) {
     try {
-        await performAdminSessionRemovalOnOwner(operationId, sessionId, 'single', false);
+        await performAdminSessionRemovalOnOwner(operationId, sessionId, 'single');
         await finishAdminSessionOperation(operationId, 'completed', 'fini', 'Sesyon an efase epi dekoneksyon an konfime.');
     } catch (error) {
         const current = await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ _id: operationId }).catch(() => null);
@@ -12735,7 +12818,7 @@ async function runAdminBulkSessionOperation(operationId, sessionIds) {
             if (index >= sessionIds.length) return;
             const sessionId = sessionIds[index];
             try {
-                await performAdminSessionRemovalOnOwner(operationId, sessionId, 'bulk', true);
+                await performAdminSessionRemovalOnOwner(operationId, sessionId, 'bulk');
             } catch (error) {
                 if (!error?.adminOperationRecorded) await appendAdminSessionOperationStep(operationId, sessionId, 'erè', 'failed', 'Kont sa a pa t kapab netwaye.', error?.message || String(error), { failed: 1 });
             }
@@ -12781,7 +12864,7 @@ app.post('/__tfbot/admin/session-delete', async (req, res) => {
     const sessionId = String(req.body?.sessionId || '').trim();
     if (!operationId || !/^[A-Za-z0-9_-]{7,120}$/.test(sessionId)) return res.status(400).json({ ok: false, error: 'invalid_admin_session_delete_request' });
     try {
-        await performAdminSessionRemovalOnThisWorker(operationId, sessionId, req.body?.noticeKind === 'bulk' ? 'bulk' : 'single', req.body?.allowNoticeFailure === true);
+        await performAdminSessionRemovalOnThisWorker(operationId, sessionId, req.body?.noticeKind === 'bulk' ? 'bulk' : 'single');
         return res.status(200).json({ ok: true, sessionId, deleted: true });
     } catch (error) {
         return res.status(500).json({ ok: false, recorded: error?.adminOperationRecorded === true, error: String(error?.message || error).slice(0, 300) });
@@ -15060,6 +15143,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
             msgRetryCounterCache: createSessionRetryCache(sessionId),
             retryRequestDelayMs: 250,
             maxMsgRetryCount: 10,
+            fetchAgent: TFBOT_MEDIA_HTTPS_AGENT,
             enableAutoSessionRecreation: true,
             enableRecentMessageCache: true,
             syncFullHistory: false,
