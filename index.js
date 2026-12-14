@@ -2210,7 +2210,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r233-original-buffer-image-caption-no-text-fallback';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-11-26-r224-exact-cluster-release-gate';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim() || 'tfbot';
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -10882,6 +10882,7 @@ async function activateTfbotWorker() {
             tfbotWorkerActive = true;
             tfbotWorkerStarting = true;
             tfbotWorkerState = 'restoring';
+            void inspectAdamLogo().catch(error => console.warn('[logo-bandwidth-background-optimization-failed]', error?.message || String(error)));
             tfbotWorkerLastRestoreSummary = await loadExistingSessions();
             if (tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST) {
                 tfbotWorkerActive = false;
@@ -12243,19 +12244,21 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
         : imageBuffer instanceof Uint8Array
             ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength)
             : null;
-    if (!deliveryImageBuffer?.length) throw new Error(sendOptions.commandFormat === true ? 'command_logo_image_unavailable' : 'whatsapp_image_buffer_unavailable');
-    if (directPrivateCommandSend) {
+    if (directPrivateCommandSend && deliveryImageBuffer?.length) {
         const sourceBuffer = deliveryImageBuffer;
         void normalizeOutgoingImageBuffer(sourceBuffer).then(normalized => {
             if (normalized && normalized !== sourceBuffer) outgoingImageNormalizationCache.set(sourceBuffer, normalized);
-        }).catch(error => console.warn('[fast-send-image-normalization-background-failed]', { action: String(type || 'Message'), error: error?.message || String(error), originalImagePreserved: true }));
-    } else {
+        }).catch(error => console.warn('[fast-send-image-normalization-background-failed]', { action: String(type || 'Message'), error: error?.message || String(error), sendWasNotBlocked: true }));
+    } else if (deliveryImageBuffer?.length) {
         try {
-            const normalized = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
-            if (Buffer.isBuffer(normalized) && normalized.length) deliveryImageBuffer = normalized;
+            deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
         } catch (imageNormalizationError) {
-            console.warn('[whatsapp-outgoing-image-normalization-failed-original-preserved]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageBytes: deliveryImageBuffer.length });
+            console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageKeptAsUnavailable: true });
+            deliveryImageBuffer = null;
         }
+    }
+    if (!deliveryImageBuffer?.length) {
+        console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
     }
     let lastResult = null;
     for (let index = 0; index < selectedBodies.length; index++) {
@@ -12263,15 +12266,21 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
         const caption = resolveCaption(body);
         const mentionOptions = resolveMentions(body);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
-        if (index === 0) {
-            lastResult = await sendPayload({ image: deliveryImageBuffer, caption, ...sendOptionsForPart });
-            continue;
+        if (index === 0 && deliveryImageBuffer?.length) {
+            try {
+                lastResult = await sendPayload({ image: deliveryImageBuffer, caption, ...sendOptionsForPart });
+                continue;
+            } catch (sendError) {
+                const mediaPayloadFailure = /not-acceptable|unsupported image|image format|thumbnail|sharp|media/i.test(String(sendError?.message || sendError));
+                if (!mediaPayloadFailure) throw sendError;
+                console.warn('[command-response-image-rejected]', { action: String(type || 'Message'), imageBytes: deliveryImageBuffer.length, errorName: sendError?.name || 'Error', error: String(sendError?.message || sendError).slice(0, 300), fallback: 'send_formatted_caption_as_text_then_preserve_remaining_parts' });
+            }
         }
         lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
     }
-    if (!lastResult?.key?.id) throw new Error('whatsapp_image_caption_send_not_confirmed');
     return lastResult;
 }
+
 async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 2200) {
     if (typeof sock?.profilePictureUrl !== 'function') return null;
     let pictureUrl = '';
@@ -12303,7 +12312,29 @@ async function getWhatsAppGroupProfilePictureBuffer(sock, groupJid, timeoutMs = 
     }
 }
 
-const adamLogoBuffer = fs.readFileSync(path.join(__dirname, 'adamdh7.png'));
+const logoPath = path.join(__dirname, 'adamdh7.png');
+let adamLogoBuffer = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
+async function inspectAdamLogo() {
+    if (!Buffer.isBuffer(adamLogoBuffer) || !adamLogoBuffer.length || adamLogoBuffer.length > 8 * 1024 * 1024) {
+        adamLogoBuffer = null;
+        console.warn('[logo-image-source-unavailable]', { action: 'use_text_only_command_responses' });
+        return false;
+    }
+    try {
+        const sharp = require('sharp');
+        const normalized = await sharp(adamLogoBuffer, { failOn: 'error' }).rotate().png().toBuffer();
+        const metadata = normalized.length ? await sharp(normalized, { failOn: 'error' }).metadata() : null;
+        if (!normalized.length || metadata?.format !== 'png' || !(metadata.width > 0) || !(metadata.height > 0)) throw new Error('logo_image_decode_validation_failed');
+        adamLogoBuffer = normalized;
+        console.info('[logo-image-source-ready]', { bytes: adamLogoBuffer.length, width: metadata.width, height: metadata.height, format: 'png', decodedAndReencoded: true });
+        return true;
+    } catch (error) {
+        const originalBytes = adamLogoBuffer.length;
+        adamLogoBuffer = null;
+        console.warn('[logo-image-source-invalid]', { bytes: originalBytes, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), action: 'use_text_only_command_responses' });
+        return false;
+    }
+}
 
 app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap.xml')));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
@@ -18453,15 +18484,8 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                                         console.warn('[command-action-error-response-skipped-socket-unavailable]', { sessionId, messageId: msgId, command: internalCommand, runtimePresent: !!currentCommandRuntime, sameSocket: currentCommandRuntime?.sock === sock, workerDraining: workerDrainingSessionIds.has(sessionId), workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, action: 'finish_command_without_retrying_a_response_on_a_closed_or_replaced_socket' });
                                         return null;
                                     }
-                                    const sourceActionError = String(errorArgs[3]?.message || errorArgs[3] || 'action_failed');
-                                    if (/command_logo_image_unavailable|whatsapp_image_buffer_unavailable|whatsapp_image_caption_send_not_confirmed|media upload failed on all hosts|error in uploading to mmg\.whatsapp\.net/i.test(sourceActionError)) {
-                                        commandOperationFailed = true;
-                                        logCommandLifecycle('failure', { stage: 'image_delivery', error: sourceActionError.slice(0, 500), responseSent: false });
-                                        console.error('[command-action-error-response-skipped-image-failure]', { sessionId, messageId: msgId, command: internalCommand, error: sourceActionError.slice(0, 500), action: 'no_text_fallback_and_no_second_image_upload' });
-                                        return null;
-                                    }
                                     commandOperationFailed = true;
-                                    logCommandLifecycle('failure', { stage: 'action', error: sourceActionError.slice(0, 500) });
+                                    logCommandLifecycle('failure', { stage: 'action', error: String(errorArgs[3]?.message || errorArgs[3] || 'action_failed').slice(0, 500) });
                                     const rawActionError = redactActionError(errorArgs[3]);
                                     const errorClass = /(?:not-authorized|forbidden|permission|admin|403)/i.test(rawActionError) ? 'permission_or_admin' : /(?:timeout|timed out|abort)/i.test(rawActionError) ? 'timeout' : /(?:signal|decrypt|bad mac|websocket)/i.test(rawActionError) ? 'connection_or_encryption' : 'action_failure';
                                     const localText = errorFallbackText(errorArgs[2], errorArgs[4], errorClass);
@@ -19775,7 +19799,17 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                     if (typeof safeSendActionError === 'function') {
                                         await safeSendActionError(sock, from, getCommandActionTitle(commandTranslations, internalCommand), e, messageLang, pushName, m.messageTimestamp);
                                     } else {
-                                        console.error('[command-action-error-handler-unavailable]', { sessionId, messageId: msgId, command: internalCommand, action: 'response_not_sent_without_image_caption_handler' });
+                                        const fallbackErrorText = errorFallbackText(getCommandActionTitle(commandTranslations, internalCommand), messageLang, 'action_failure');
+                                        console.error('[command-action-error-handler-unavailable]', { sessionId, messageId: msgId, command: internalCommand, action: 'send_plain_localized_fallback' });
+                                        try {
+                                            const fallbackResult = await trackedQueuedSendMessage(sock, from, { text: fallbackErrorText }, { quoted: m }, 220);
+                                            if (fallbackResult?.key?.id) {
+                                                terminalResponseSent = true;
+                                                responseSentForLog = true;
+                                            }
+                                        } catch (fallbackError) {
+                                            console.error('[command-action-error-fallback-failed]', { sessionId, messageId: msgId, command: internalCommand, error: fallbackError?.message || String(fallbackError) });
+                                        }
                                     }
                                 } finally {
                                     if (timeoutId) clearTimeout(timeoutId);
@@ -21095,6 +21129,7 @@ async function main() {
         return;
     }
     await connectMongo();
+    await inspectAdamLogo();
     tfbotWorkerActive = true;
     tfbotWorkerState = 'active';
     httpServer = app.listen(PORT, () => console.log(`[server] listening on ${PORT}; ${TFBOT_CODE_VERSION}; ${TFBOT_LOG_TIME_ZONE}`));
