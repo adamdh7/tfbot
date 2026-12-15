@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = '(tfbot)';
+const TFBOT_CLUSTER_CODE_REVISION = 'r236';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -92,9 +92,9 @@ const EventEmitter = require('events');
 const { AsyncLocalStorage } = require('async_hooks');
 const TFBOT_DIAGNOSTIC_SESSION_ID = String(process.env.TFBOT_DIAGNOSTIC_SESSION_ID || '').trim();
 const TFBOT_DIAGNOSTIC_RETENTION_MS = 7 * 60 * 60 * 1000;
-const TFBOT_DIAGNOSTIC_MEMORY_MAX_BYTES = 17 * 1024 * 1024;
-const TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES = 17000;
-const TFBOT_DIAGNOSTIC_QUEUE_MAX_BYTES = 17 * 1024 * 1024;
+const TFBOT_DIAGNOSTIC_MEMORY_MAX_BYTES = 40 * 1024 * 1024;
+const TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES = 100000;
+const TFBOT_DIAGNOSTIC_QUEUE_MAX_BYTES = 24 * 1024 * 1024;
 const TFBOT_DIAGNOSTIC_LOG_FILE = path.join(__dirname, 'logs.txt');
 const TFBOT_DIAGNOSTIC_PRUNE_INTERVAL_MS = 70000;
 const tfbotOriginalConsole = { log: console.log.bind(console), info: console.info.bind(console), warn: console.warn.bind(console), error: console.error.bind(console), debug: console.debug.bind(console) };
@@ -247,7 +247,10 @@ function enqueueTfbotDiagnosticRecord(record) {
             tfbotDiagnosticWriterRunning = true;
             setImmediate(flushTfbotDiagnosticQueue);
         }
-    } catch (error) {}
+    } catch (error) {
+        tfbotDiagnosticDroppedEntries++;
+        tfbotOriginalConsole.warn('[tfbot-diagnostic-enqueue-failed]', { errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 300), droppedEntries: tfbotDiagnosticDroppedEntries });
+    }
 }
 async function flushTfbotDiagnosticQueue() {
     try {
@@ -351,7 +354,10 @@ for (const level of Object.keys(tfbotOriginalConsole)) {
                 const record = { name: 'TFBot', sessionId: sessionHash, date: new Date().toISOString(), level: level.toUpperCase(), event: sanitizeTfbotDiagnosticLog(String(args.find(value => typeof value === 'string') || 'runtime'), '').slice(0, 180), content: sanitizeTfbotDiagnosticLog(serialized, '') };
                 enqueueTfbotDiagnosticRecord(record);
             }
-        } catch (error) {}
+        } catch (error) {
+            tfbotDiagnosticDroppedEntries++;
+            tfbotOriginalConsole.warn('[tfbot-diagnostic-interceptor-failed]', { level, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 300), droppedEntries: tfbotDiagnosticDroppedEntries });
+        }
         tfbotOriginalConsole[level](...args);
     };
 }
@@ -699,12 +705,24 @@ if (__tfbotCachedResendMessage && typeof __tfbotCachedResendMessage === 'object'
 }
 
 function applyBaileysPerChatInboundProcessingPatch() {
-    const marker = '__tfbotPerChatInboundProcessingV123';
-    const previousMarkers = ['__tfbotPerChatInboundProcessingV122', '__tfbotPerChatInboundProcessingV121', '__tfbotPerChatInboundProcessingV119'];
+    const marker = '__tfbotPerChatInboundProcessingV124';
+    const previousMarkers = ['__tfbotPerChatInboundProcessingV123', '__tfbotPerChatInboundProcessingV122', '__tfbotPerChatInboundProcessingV121', '__tfbotPerChatInboundProcessingV119'];
     const helper = `
 \tconst ${marker} = true;
 \tconst __tfbotInboundChatQueues = new Map();
 \tconst __tfbotInboundReceiptQueues = new Map();
+\tconst __tfbotInboundChatQueueDepth = new Map();
+\tconst __tfbotInboundReceiptQueueDepth = new Map();
+\tconst __tfbotGetInboundQueueState = () => {
+\t\tconst total = depthMap => [...depthMap.values()].reduce((sum, value) => sum + Number(value || 0), 0);
+\t\tconst maximum = depthMap => [...depthMap.values()].reduce((max, value) => Math.max(max, Number(value || 0)), 0);
+\t\treturn { activeChatPartitions: __tfbotInboundChatQueues.size, pendingChatOperations: total(__tfbotInboundChatQueueDepth), maximumChatQueueDepth: maximum(__tfbotInboundChatQueueDepth), activeReceiptPartitions: __tfbotInboundReceiptQueues.size, pendingReceiptOperations: total(__tfbotInboundReceiptQueueDepth), maximumReceiptQueueDepth: maximum(__tfbotInboundReceiptQueueDepth) };
+\t};
+\ttry {
+\t\tif (authState?.keys && typeof authState.keys === 'object') authState.keys.getTfbotInboundQueueState = __tfbotGetInboundQueueState;
+\t} catch (monitorError) {
+\t\tlogger.warn({ errorName: monitorError?.name || 'Error', error: String(monitorError?.message || monitorError).slice(0, 180) }, 'tfbot inbound queue monitor could not attach to signal key store');
+\t}
 \tconst __tfbotInboundChatKeyForNode = node => {
 \t\tconst rawChat = String(node?.attrs?.from || node?.attrs?.recipient || node?.attrs?.participant || 'unknown').trim().toLowerCase();
 \t\tconst isGroup = /@g\\.us$/i.test(rawChat);
@@ -712,15 +730,14 @@ function applyBaileysPerChatInboundProcessingPatch() {
 \t\tconst ownPn = String(authState?.creds?.me?.id || '').trim().replace(/:\\d+(?=@s\\.whatsapp\\.net$)/i, '').toLowerCase();
 \t\tconst ownLid = String(authState?.creds?.me?.lid || '').trim().replace(/:\\d+(?=@(?:hosted\\.)?lid$)/i, '').toLowerCase();
 \t\tconst isSelfChat = !isGroup && Boolean(normalizedChat) && (normalizedChat === ownPn || normalizedChat === ownLid);
-\t\tif (isGroup) {
-\t\t\tconst rawSender = String(node?.attrs?.participant_pn || node?.attrs?.sender_pn || node?.attrs?.participant || node?.attrs?.author || '').trim().toLowerCase();
-\t\t\tconst normalizedSender = rawSender.replace(/:\\d+(?=@(?:hosted\\.)?lid$|@s\\.whatsapp\\.net$)/i, '');
-\t\t\treturn 'group:' + normalizedChat + ':sender:' + (normalizedSender || 'unknown');
-\t\t}
+\t\tif (isGroup) return 'group:' + normalizedChat;
 \t\treturn 'private:' + (isSelfChat ? 'self-chat' : normalizedChat);
 \t};
 \tconst __tfbotRunInboundQueue = async (queueMap, key, node, operation, queueType) => {
 \t\tconst enqueuedAt = Date.now();
+\t\tconst depthMap = queueType === 'chat' ? __tfbotInboundChatQueueDepth : __tfbotInboundReceiptQueueDepth;
+\t\tconst queueDepth = Number(depthMap.get(key) || 0) + 1;
+\t\tdepthMap.set(key, queueDepth);
 \t\tconst previous = queueMap.get(key) || Promise.resolve();
 \t\tlet release;
 \t\tconst gate = new Promise(resolve => { release = resolve; });
@@ -728,7 +745,8 @@ function applyBaileysPerChatInboundProcessingPatch() {
 \t\tqueueMap.set(key, current);
 \t\tawait previous.catch(() => {});
 \t\tconst queueWaitMs = Date.now() - enqueuedAt;
-\t\tif (queueWaitMs >= 150) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueWaitMs }, 'tfbot inbound partition queue wait');
+\t\tif (queueDepth > 1) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueDepth, groupQueue: /@g\\.us$/i.test(String(node?.attrs?.from || '')) }, 'tfbot inbound partition queued');
+\t\tif (queueWaitMs >= 150) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueDepth, queueWaitMs }, 'tfbot inbound partition queue wait');
 \t\tconst startedAt = Date.now();
 \t\ttry {
 \t\t\treturn await operation();
@@ -736,6 +754,9 @@ function applyBaileysPerChatInboundProcessingPatch() {
 \t\t\tconst holdMs = Date.now() - startedAt;
 \t\t\tif (holdMs >= 1000) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueHoldMs: holdMs }, 'tfbot inbound partition queue held');
 \t\t\trelease();
+\t\t\tconst remainingQueueDepth = Math.max(0, Number(depthMap.get(key) || 1) - 1);
+\t\t\tif (remainingQueueDepth) depthMap.set(key, remainingQueueDepth);
+\t\t\telse depthMap.delete(key);
 \t\t\tif (queueMap.get(key) === current) queueMap.delete(key);
 \t\t}
 \t};
@@ -771,7 +792,7 @@ function applyBaileysPerChatInboundProcessingPatch() {
         const filePath = candidates.find(candidate => fs.existsSync(candidate));
         if (!filePath) return { applied: false, reason: 'messages_recv_module_not_found' };
         let source = fs.readFileSync(filePath, 'utf8');
-        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
+        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesSerializedPerGroup: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
         const previousMarker = previousMarkers.find(value => source.includes(`const ${value} = true;`)) || '';
         const upgradePreviousPatch = !!previousMarker;
         if (upgradePreviousPatch) {
@@ -884,14 +905,14 @@ function applyBaileysPerChatInboundProcessingPatch() {
         const receiptFunction = source.slice(source.indexOf('const handleReceipt'), source.indexOf('const handleNotification'));
         if (!source.includes(marker) || inboundLockCalls !== 2 || perChatCalls !== 2 || receiptQueueCalls !== 1 || globalMutexCalls !== 1 || !source.includes('sendMessagesAgain(') || !receiptFunction.includes('__tfbotWithInboundReceiptMutex') || !source.includes('totalBeforeUpsertMs') || !source.includes('globalProcessingMutexWaitMs') || !source.includes('globalProcessingMutexHoldMs')) return { applied: false, reason: 'per_chat_receipt_isolation_patch_verification_failed', file: path.basename(filePath), inboundLockCalls, perChatCalls, receiptQueueCalls, globalMutexCalls };
         fs.writeFileSync(filePath, source, 'utf8');
-        return { applied: true, alreadyApplied: false, upgradedPreviousPatch: upgradePreviousPatch, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
+        return { applied: true, alreadyApplied: false, upgradedPreviousPatch: upgradePreviousPatch, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesSerializedPerGroup: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
     } catch (error) {
         return { applied: false, reason: String(error?.message || error).slice(0, 180) };
     }
 }
 function applyBaileysSignalTransactionPatch() {
-    const marker = '__tfbotAtomicSignalTransactionsV65';
-    const previousMarker = '__tfbotAtomicSignalTransactionsV64';
+    const marker = '__tfbotAtomicSignalTransactionsV66';
+    const previousMarkers = ['__tfbotAtomicSignalTransactionsV65', '__tfbotAtomicSignalTransactionsV64'];
     try {
         const entryPath = require.resolve('@whiskeysockets/baileys');
         const entryDirectory = path.dirname(entryPath);
@@ -904,16 +925,19 @@ function applyBaileysSignalTransactionPatch() {
         const filePath = candidates.find(candidate => fs.existsSync(candidate));
         if (!filePath) return { applied: false, reason: 'libsignal_module_not_found' };
         let source = fs.readFileSync(filePath, 'utf8');
-        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), groupTransactionsPartitionedBySender: true };
+        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), groupTransactionsSerializedPerGroup: true };
         const oldLockExpression = "const __tfbotLockKey = String(__tfbotPayload.jid || __tfbotPayload.group || __tfbotPayload.item?.groupId || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));";
-        const newLockExpression = "const __tfbotGroupId = String(__tfbotPayload.group || __tfbotPayload.item?.groupId || '');\n            const __tfbotGroupActor = String(__tfbotPayload.authorJid || __tfbotPayload.meId || '');\n            const __tfbotGroupLockKey = __tfbotGroupId && __tfbotGroupActor ? __tfbotGroupId + '|' + __tfbotGroupActor : __tfbotGroupId;\n            const __tfbotLockKey = String(__tfbotPayload.jid || __tfbotGroupLockKey || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));";
-        if (source.includes(`const ${previousMarker} = true;`)) {
-            const oldLockCount = source.split(oldLockExpression).length - 1;
+        const previousGroupLockExpression = "const __tfbotGroupId = String(__tfbotPayload.group || __tfbotPayload.item?.groupId || '');\n            const __tfbotGroupActor = String(__tfbotPayload.authorJid || __tfbotPayload.meId || '');\n            const __tfbotGroupLockKey = __tfbotGroupId && __tfbotGroupActor ? __tfbotGroupId + '|' + __tfbotGroupActor : __tfbotGroupId;\n            const __tfbotLockKey = String(__tfbotPayload.jid || __tfbotGroupLockKey || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));";
+        const newLockExpression = "const __tfbotGroupId = String(__tfbotPayload.group || __tfbotPayload.item?.groupId || '');\n            const __tfbotLockKey = String(__tfbotGroupId || __tfbotPayload.jid || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));";
+        const previousMarker = previousMarkers.find(value => source.includes(`const ${value} = true;`)) || '';
+        if (previousMarker) {
+            const previousExpression = previousMarker === '__tfbotAtomicSignalTransactionsV65' ? previousGroupLockExpression : oldLockExpression;
+            const oldLockCount = source.split(previousExpression).length - 1;
             if (oldLockCount !== 1) return { applied: false, reason: `previous_signal_transaction_lock_count_${oldLockCount}`, file: path.basename(filePath) };
-            source = source.replace(oldLockExpression, newLockExpression).replace(`const ${previousMarker} = true;`, `const ${marker} = true;`);
-            if (!source.includes(marker) || source.includes(previousMarker) || !source.includes('__tfbotGroupId') || !source.includes('__tfbotGroupActor')) return { applied: false, reason: 'signal_transaction_group_sender_upgrade_verification_failed', file: path.basename(filePath) };
+            source = source.replace(previousExpression, newLockExpression).replace(`const ${previousMarker} = true;`, `const ${marker} = true;`);
+            if (!source.includes(marker) || source.includes(previousMarker) || !source.includes('__tfbotGroupId') || !source.includes('__tfbotGroupId || __tfbotPayload.jid')) return { applied: false, reason: 'signal_transaction_group_serialization_upgrade_verification_failed', file: path.basename(filePath) };
             fs.writeFileSync(filePath, source, 'utf8');
-            return { applied: true, alreadyApplied: false, upgradedPreviousPatch: true, file: path.basename(filePath), methods: 9, groupTransactionsPartitionedBySender: true, sourceFormat: 'existing-repository-patch' };
+            return { applied: true, alreadyApplied: false, upgradedPreviousPatch: true, file: path.basename(filePath), methods: 9, groupTransactionsSerializedPerGroup: true, sourceFormat: 'existing-repository-patch' };
         }
         const injection = `
     const ${marker} = true;
@@ -924,9 +948,7 @@ function applyBaileysSignalTransactionPatch() {
         const __tfbotWrappedMethod = function(...__tfbotArgs) {
             const __tfbotPayload = __tfbotArgs[0] || {};
             const __tfbotGroupId = String(__tfbotPayload.group || __tfbotPayload.item?.groupId || '');
-            const __tfbotGroupActor = String(__tfbotPayload.authorJid || __tfbotPayload.meId || '');
-            const __tfbotGroupLockKey = __tfbotGroupId && __tfbotGroupActor ? __tfbotGroupId + '|' + __tfbotGroupActor : __tfbotGroupId;
-            const __tfbotLockKey = String(__tfbotPayload.jid || __tfbotGroupLockKey || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));
+            const __tfbotLockKey = String(__tfbotGroupId || __tfbotPayload.jid || (__tfbotMethodName === 'deleteSession' ? 'delete-sessions' : __tfbotMethodName === 'migrateSession' ? 'migrate-session' : __tfbotMethodName));
             if (!auth?.keys || typeof auth.keys.transaction !== 'function') throw new Error('signal_key_store_atomic_transaction_unavailable');
             return auth.keys.transaction(() => __tfbotOriginalMethod.apply(this, __tfbotArgs), __tfbotLockKey);
         };
@@ -939,7 +961,7 @@ function applyBaileysSignalTransactionPatch() {
             const patchedSource = source.slice(0, repositoryReturnAnchor) + injection + source.slice(repositoryReturnAnchor);
             if (!patchedSource.includes(marker) || patchedSource.indexOf(marker) > patchedSource.lastIndexOf('return repository;')) return { applied: false, reason: 'signal_transaction_patch_verification_failed', file: path.basename(filePath) };
             fs.writeFileSync(filePath, patchedSource, 'utf8');
-            return { applied: true, alreadyApplied: false, file: path.basename(filePath), methods: 9, groupTransactionsPartitionedBySender: true, sourceFormat: 'repository-variable' };
+            return { applied: true, alreadyApplied: false, file: path.basename(filePath), methods: 9, groupTransactionsSerializedPerGroup: true, sourceFormat: 'repository-variable' };
         }
         const functionMatch = /function\s+makeLibSignalRepository\s*\(\s*auth\s*\)/.exec(source);
         if (!functionMatch) return { applied: false, reason: 'signal_repository_factory_not_found', file: path.basename(filePath) };
@@ -987,7 +1009,7 @@ function applyBaileysSignalTransactionPatch() {
         const patchedSource = source.slice(0, returnStart).replace(/\s*$/, ' ') + replacement + source.slice(afterObject);
         if (!patchedSource.includes(marker) || !patchedSource.includes('return repository;')) return { applied: false, reason: 'legacy_signal_transaction_patch_verification_failed', file: path.basename(filePath) };
         fs.writeFileSync(filePath, patchedSource, 'utf8');
-        return { applied: true, alreadyApplied: false, file: path.basename(filePath), methods: 9, groupTransactionsPartitionedBySender: true, sourceFormat: 'direct-object-return' };
+        return { applied: true, alreadyApplied: false, file: path.basename(filePath), methods: 9, groupTransactionsSerializedPerGroup: true, sourceFormat: 'direct-object-return' };
     } catch (error) {
         return { applied: false, reason: String(error?.message || error).slice(0, 180) };
     }
@@ -1763,7 +1785,7 @@ const baileysOwnLidRetryAddressingPatchStatus = applyBaileysOwnLidRetryAddressin
 const baileysMessageRetryManagerDeviceJidPatchStatus = { applied: false, notApplicable: true, reason: 'Baileys_source_uses_getMessage_and_socket_retry_cache_not_MessageRetryManager' };
 const baileysCompanionRegRefreshPatchStatus = applyBaileysCompanionRegRefreshPatch();
 const baileysPairingCodeProtocolPatchStatus = applyBaileysPairingCodeProtocolPatch();
-console.info('[tfbot-local-diagnostics-ready]', { sessionId: TFBOT_DIAGNOSTIC_SESSION_ID || null, selector: TFBOT_DIAGNOSTIC_SESSION_ID ? 'configured_session' : 'most_recent_active_session', endpoint: '/logs.txt', storage: 'persistent_file_bounded_17mb_7h', persistentLocalWrites: tfbotDiagnosticDiskAvailable, publicRead: true, access: 'public-redacted-log', writer: 'asynchronous_file_and_memory_queue', timeZone: TFBOT_LOG_TIME_ZONE });
+console.info('[tfbot-local-diagnostics-ready]', { sessionId: TFBOT_DIAGNOSTIC_SESSION_ID || null, selector: TFBOT_DIAGNOSTIC_SESSION_ID ? 'configured_session' : 'most_recent_active_session', endpoint: '/logs.txt', storage: 'persistent_file_bounded_40mb_7h', persistentLocalWrites: tfbotDiagnosticDiskAvailable, publicRead: true, access: 'public-redacted-log', writer: 'asynchronous_file_and_memory_queue', timeZone: TFBOT_LOG_TIME_ZONE });
 console.info('[baileys-lid-pn-decrypt-retry-patch]', baileysLidPnDecryptPatchStatus);
 console.info('[baileys-group-lid-pn-decrypt-retry-patch]', baileysGroupLidPnDecryptPatchStatus);
 console.info('[baileys-self-chat-placeholder-resend-patch]', baileysSelfChatPlaceholderResendPatchStatus);
@@ -1776,7 +1798,7 @@ console.info('[baileys-outgoing-retry-preflight-patch]', { ...baileysOutgoingRet
 console.info('[baileys-retry-resend-double-encryption-patch]', { ...baileysRetryResendDoubleEncryptionPatchStatus, action: baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'avoid_duplicate_pairwise_encryption_on_retry_resend' : 'not_applicable_for_installed_baileys_version' });
 console.info('[baileys-own-lid-retry-addressing-patch]', { ...baileysOwnLidRetryAddressingPatchStatus, action: baileysOwnLidRetryAddressingPatchStatus.applied ? 'recognize_own_lid_as_self_for_device_encryption' : 'not_applicable_or_source_shape_not_matched' });
 console.info('[baileys-pairing-code-protocol-patch]', baileysPairingCodeProtocolPatchStatus);
-console.info('[baileys-signal-transaction-patch]', { ...baileysSignalTransactionPatchStatus, action: baileysSignalTransactionPatchStatus.applied ? 'serialize_signal_crypto_methods_by_signal_peer_or_group_inside_session_store_transaction' : 'leave_installed_baileys_source_unchanged' });
+console.info('[baileys-signal-transaction-patch]', { ...baileysSignalTransactionPatchStatus, action: baileysSignalTransactionPatchStatus.applied ? 'serialize_private_signal_methods_by_peer_and_all_group_signal_methods_by_group_inside_session_store_transaction' : 'leave_installed_baileys_source_unchanged' });
 console.info('[baileys-per-chat-inbound-processing-patch]', baileysPerChatInboundProcessingPatchStatus);
 
 const {
@@ -1805,7 +1827,7 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'one_peer_signal_session_records_and_pn_lid_aliases_only', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'verified_private_peer_sessions_only;_group_sender_key_failures_and_own_account_sessions_protected', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_40mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
 enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
@@ -1839,7 +1861,7 @@ function normalizeSignalRepairJid(value) {
 }
 
 function getSignalRecoveryPeerDetails(parsed) {
-    const key = parsed?.key && typeof parsed.key === 'object' ? parsed.key : {};
+    const key = parsed?.key && typeof parsed.key === 'object' ? parsed.key : parsed?.err?.key && typeof parsed.err.key === 'object' ? parsed.err.key : parsed?.error?.key && typeof parsed.error.key === 'object' ? parsed.error.key : parsed?.message?.key && typeof parsed.message.key === 'object' ? parsed.message.key : {};
     const hints = collectSignalJidHints(parsed);
     const validUserJid = value => !!normalizeSignalRepairJid(value);
     const directRemote = [key.remoteJid, key.remoteJidAlt, parsed?.remoteJid, parsed?.chatJid, parsed?.groupJid, parsed?.fromJid, parsed?.msgAttrs?.from, parsed?.node?.attrs?.from]
@@ -1885,6 +1907,8 @@ function getSignalRecoveryPeerDetails(parsed) {
         isGroup,
         peerJid,
         aliases,
+        fromMe: key.fromMe === true || parsed?.fromMe === true || parsed?.message?.key?.fromMe === true,
+        selfChat: parsed?.selfChat === true || parsed?.err?.selfChat === true || parsed?.error?.selfChat === true || key.selfChat === true || parsed?.message?.key?.selfChat === true,
         messageId: String(key.id || parsed?.msgId || parsed?.messageId || parsed?.msgAttrs?.id || parsed?.node?.attrs?.id || '')
     };
 }
@@ -1932,6 +1956,8 @@ async function resolveSignalPeerSessionAliases(sessionId, sock, details, selfPee
 }
 
 async function repairSignalPeerSessionAfterDecryptFailures(sessionId, details, failureKind, attempts, selfPeer, peerIdentity) {
+    if (details?.isGroup === true) throw new Error('signal_peer_auto_heal_blocked_for_group_sender_key_failure');
+    if (selfPeer === true || details?.selfChat === true) throw new Error('signal_peer_auto_heal_blocked_for_own_account_session');
     const runtime = activeSessions.get(sessionId);
     const sock = runtime?.sock;
     if (!runtime || !sock || isSocketDefinitelyClosed(sock)) throw new Error('signal_peer_auto_heal_socket_unavailable');
@@ -2061,7 +2087,8 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     const user = runtime?.sock?.user || null;
     const ownPhone = getAuthenticatedPhoneNumber(user, credentials);
     const ownJids = [ownPhone ? `${ownPhone}@s.whatsapp.net` : '', getAuthenticatedLid(user, credentials), user?.id, credentials?.me?.id, credentials?.me?.lid].map(value => String(value || '').trim()).filter(Boolean);
-    const selfPeer = !details.isGroup && [details.remoteJid, details.peerJid, ...(details.aliases || [])].some(value => ownJids.some(own => areEquivalentWhatsAppChatJids(sessionId, value, own)));
+    const identityCandidates = [details.remoteJid, details.peerJid, ...(details.aliases || [])].filter(Boolean);
+    const selfPeer = !details.isGroup && (details.selfChat === true || identityCandidates.some(value => ownJids.some(own => areEquivalentWhatsAppChatJids(sessionId, value, own))));
     const peerIdentity = getSignalRecoveryPeerCounterIdentity(sessionId, details);
     const peerKey = `${sessionId}:${peerIdentity || (details.isGroup ? `group:${details.remoteJid || 'unknown'}` : 'unknown')}`;
     const previous = signalRecoveryCounters.get(peerKey) || { count: 0, windowAt: now, repairAttempts: 0, repairWindowAt: now };
@@ -2073,7 +2100,8 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     }
     previous.count++;
     previous.lastKind = kind;
-    const repairEligible = SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
+    const repairBlockReason = details.isGroup ? 'group_sender_key_failure_must_not_delete_private_peer_sessions' : selfPeer ? 'own_account_signal_sessions_are_protected' : '';
+    const repairEligible = !details.isGroup && !selfPeer && SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
     if (repairEligible) {
         if (now - Number(previous.repairWindowAt || 0) > SIGNAL_RECOVERY_WINDOW_MS) {
             previous.repairAttempts = 0;
@@ -2100,7 +2128,11 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
         attempts: previous.count,
         qualifyingRepairAttempts: previous.repairAttempts,
         failureKind: kind,
+        fromMe: details.fromMe === true,
+        selfChat: details.selfChat === true || selfPeer,
+        isGroup: details.isGroup === true,
         repairEligible,
+        repairBlockReason: repairBlockReason || null,
         repairThreshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD,
         repairCooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS,
         automaticPeerSessionRepair: repairWillSchedule,
@@ -2110,7 +2142,7 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
         accountLoggedOut: false,
         groupSenderKeysDeleted: false,
         otherPeerSessionsDeleted: false,
-        action: !repairEligible ? 'preserve_keys_for_unclassified_or_unidentified_peer_failure' : !repairThresholdReached ? 'count_peer_scoped_signal_failure_until_threshold' : repairCoolingDown ? 'wait_for_peer_repair_cooldown' : repairPending ? 'peer_repair_already_pending' : 'schedule_peer_scoped_signal_session_repair'
+        action: repairBlockReason || (!repairEligible ? 'preserve_keys_for_unclassified_or_unidentified_private_peer_failure' : !repairThresholdReached ? 'count_private_peer_signal_failure_until_threshold' : repairCoolingDown ? 'wait_for_peer_repair_cooldown' : repairPending ? 'peer_repair_already_pending' : 'schedule_private_peer_signal_session_repair')
     });
     if (repairThresholdReached) {
         if (repairCoolingDown) {
@@ -2211,7 +2243,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-14-r235-v232-sharp-logo-buffer-caption-no-text-fallback';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-r236-safe-signal-reconnect-group-serialization-full-diagnostics';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -6948,6 +6980,59 @@ async function clearSessionRestoreFailure(sessionId, runtime = activeSessions.ge
     await db.collection('session_owners').updateOne({ sessionId }, { $unset: { lastRestoreError: 1, lastRestoreErrorHash: 1, nextRestoreRetryAt: 1 } }).catch(() => {});
 }
 
+function scheduleTerminalSocketCleanupRetry(sessionId, socket, reason, attempt = 1) {
+    const id = String(sessionId || '').trim();
+    if (!id || !socket || serverShuttingDown || tfbotWorkerStopping) return 0;
+    const previousTimer = sessionLockRetryTimers.get(id);
+    if (previousTimer) clearTimeout(previousTimer);
+    sessionLockRetryTimers.delete(id);
+    sessionLockRetryDueAt.delete(id);
+    const retryAttempt = Math.max(1, Number(attempt) || 1);
+    const delay = Math.min(30000, Math.max(2000, 1000 * (2 ** Math.min(5, retryAttempt - 1))));
+    const dueAt = Date.now() + delay;
+    const timer = setTimeout(async () => {
+        if (sessionLockRetryTimers.get(id) === timer) {
+            sessionLockRetryTimers.delete(id);
+            sessionLockRetryDueAt.delete(id);
+        }
+        if (serverShuttingDown || tfbotWorkerStopping) return;
+        const runtime = activeSessions.get(id);
+        if (!runtime) {
+            await releaseSessionRuntimeLock(id);
+            console.warn('[terminal-session-socket-cleanup-retry-no-runtime]', { sessionId: id, reason, attempt: retryAttempt, action: 'release_orphaned_local_runtime_lock_after_session_runtime_disappeared' });
+            return;
+        }
+        if (runtime.sock !== socket) {
+            if (!runtime.sock || isSocketDefinitelyClosed(runtime.sock)) {
+                await releaseSessionRuntimeLock(id);
+                console.warn('[terminal-session-socket-cleanup-retry-socket-already-replaced-or-closed]', { sessionId: id, reason, attempt: retryAttempt, activeSocketPresent: !!runtime.sock, activeSocketDefinitelyClosed: !runtime.sock || isSocketDefinitelyClosed(runtime.sock), action: 'release_lock_only_after_no_live_replacement_socket_is_present' });
+            } else {
+                console.error('[terminal-session-socket-cleanup-retry-socket-identity-changed]', { sessionId: id, reason, attempt: retryAttempt, activeSocketPresent: true, action: 'retain_runtime_lock_and_do_not_touch_a_different_live_socket' });
+            }
+            return;
+        }
+        let cleaned = false;
+        try {
+            cleaned = await cleanupSocket(id, { credentialPersistenceTimeoutMs: 30000, authStoreTimeoutMs: 45000, authStoreQuietMs: 1200, socketCloseTimeoutMs: 5000 });
+        } catch (error) {
+            console.error('[terminal-session-socket-cleanup-retry-failed]', { sessionId: id, reason, attempt: retryAttempt, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 260), stack: String(error?.stack || '').slice(0, 1000) });
+        }
+        if (cleaned) {
+            if (runtime.sock === socket) runtime.sock = null;
+            await releaseSessionRuntimeLock(id);
+            console.info('[terminal-session-socket-cleanup-retry-completed]', { sessionId: id, reason, attempt: retryAttempt, socketDetached: runtime.sock !== socket, runtimeLockReleased: !sessionRuntimeLockTokens.has(id), action: 'terminal_session_cleanup_confirmed_before_releasing_account_ownership' });
+            return;
+        }
+        console.warn('[terminal-session-socket-cleanup-retry-rescheduled]', { sessionId: id, reason, attempt: retryAttempt, nextDelayMs: Math.min(30000, Math.max(2000, 1000 * (2 ** Math.min(5, retryAttempt)))), socketReferencePreserved: runtime.sock === socket, runtimeLockPreserved: sessionRuntimeLockTokens.has(id), action: 'keep_terminal_session_fenced_until_socket_and_auth_signal_state_are_safe' });
+        scheduleTerminalSocketCleanupRetry(id, socket, reason, retryAttempt + 1);
+    }, delay);
+    if (typeof timer.unref === 'function') timer.unref();
+    sessionLockRetryTimers.set(id, timer);
+    sessionLockRetryDueAt.set(id, dueAt);
+    console.warn('[terminal-session-socket-cleanup-retry-scheduled]', { sessionId: id, reason, attempt: retryAttempt, delayMs: delay, action: 'retain_session_and_account_runtime_locks_until_terminal_socket_cleanup_is_confirmed' });
+    return delay;
+}
+
 function scheduleSessionLockRetry(sessionId, autoExpire, format, notBeforeAt = 0) {
     const liveSession = activeSessions.get(sessionId);
     if (liveSession?.pairingRestartFailed === true || String(liveSession?.status || '').toLowerCase() === 'pairing_expired') return 0;
@@ -8283,7 +8368,7 @@ async function expireUnregisteredPairingSession(owner, source = 'pairing_challen
             return { removed: false, pending: true, reason: 'auth_write_queue_still_running' };
         }
         if (runtime?.sock) {
-            const socketCleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, socketCloseTimeoutMs: 5000 }).catch(() => false);
+            const socketCleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, skipAuthStoreFlushReason: 'expired_pairing_cleanup_preflushed_auth_and_signal_queues', socketCloseTimeoutMs: 5000 }).catch(() => false);
             if (!socketCleaned || runtime.sock) {
                 scheduleCleanupRetry('socket_close');
                 return { removed: false, pending: true, reason: 'socket_close_not_confirmed' };
@@ -9376,7 +9461,7 @@ app.get('/logs.txt', async (req, res) => {
     res.setHeader('Vary', 'Accept-Encoding');
     res.type('text/plain');
     const showAllLines = String(req.query?.all || '') === '1' || String(req.query?.all || '').toLowerCase() === 'true';
-    const maxPublicLines = Math.max(100, Math.min(TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES, Number(req.query?.limit || 17000)));
+    const maxPublicLines = Math.max(100, Math.min(TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES, Number(req.query?.limit || TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES)));
     const cacheKey = `${showAllLines ? 'all' : 'tail'}:${maxPublicLines}`;
     const nowMs = Date.now();
     if (!tfbotLogsHttpCache || tfbotLogsHttpCache.key !== cacheKey || nowMs >= tfbotLogsHttpCache.expiresAt) {
@@ -11461,7 +11546,7 @@ async function discardFreshPairingSession(sessionId, reason = 'new_pairing_attem
             return { removed: false, pending: true, reason: 'fresh_pairing_auth_store_queue_not_quiescent' };
         }
         if (runtime?.sock) {
-            const cleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, socketCloseTimeoutMs: 5000 }).catch(() => false);
+            const cleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, skipAuthStoreFlushReason: 'fresh_pairing_cleanup_preflushed_auth_and_signal_queues', socketCloseTimeoutMs: 5000 }).catch(() => false);
             if (!cleaned || runtime.sock) {
                 scheduleCleanupRetry('socket_close');
                 return { removed: false, pending: true, reason: runtime.lastAuthStoreCleanupError || 'fresh_pairing_socket_cleanup_not_confirmed' };
@@ -14662,7 +14747,7 @@ async function cleanupSocket(sessionId, options = {}) {
     const pairingRestartRecovery = options.pairingRestartRecovery === true;
     const sessionKey = String(sessionId || '');
     const socketCloseEventObserved = String(session?.lastWhatsAppEvent || '').toLowerCase() === 'close';
-    const socketIsLive = !!oldSocket && !isSocketDefinitelyClosed(oldSocket) && !socketCloseEventObserved;
+    const socketIsLive = !!oldSocket && !isSocketDefinitelyClosed(oldSocket);
     const getSignalState = () => {
         try {
             return typeof authState?.getSignalTransactionState === 'function'
@@ -14672,18 +14757,96 @@ async function cleanupSocket(sessionId, options = {}) {
             return { pendingCount: 0, oldestAgeMs: 0, lastActivityAt: 0, stateError: String(error?.message || error).slice(0, 180) };
         }
     };
+    const getBaileysInboundState = () => {
+        try {
+            return typeof authState?.getBaileysInboundQueueState === 'function' ? { monitoringAvailable: true, ...authState.getBaileysInboundQueueState() } : { monitoringAvailable: false, activeChatPartitions: 0, pendingChatOperations: 0, activeReceiptPartitions: 0, pendingReceiptOperations: 0 };
+        } catch (error) {
+            return { monitoringAvailable: false, stateError: String(error?.message || error).slice(0, 180), activeChatPartitions: 0, pendingChatOperations: 0, activeReceiptPartitions: 0, pendingReceiptOperations: 0 };
+        }
+    };
+    const initialSignalState = getSignalState();
+    const initialBaileysInboundState = getBaileysInboundState();
+    console.info('[session-socket-cleanup-started]', {
+        sessionId,
+        socketPresent: !!oldSocket,
+        socketDefinitelyClosed: !oldSocket || isSocketDefinitelyClosed(oldSocket),
+        socketIsLive,
+        socketCloseEventObserved,
+        sessionStatus: String(session?.status || 'unknown'),
+        lastDisconnectCode: Number(session?.lastDisconnectCode || 0) || null,
+        pairingRestartRecovery,
+        authStoreFlushSkipped: options.skipAuthStoreFlush === true,
+        credentialQueuePending: credentialPersistenceQueues.has(sessionKey),
+        authWriteQueuePending: authWriteQueues.has(sessionKey),
+        authWriteFailures: Number(authWriteFailures.get(sessionKey)?.failures?.length || 0),
+        signalTransactionsPending: Number(initialSignalState.pendingCount || 0),
+        signalTransactionOldestAgeMs: Number(initialSignalState.oldestAgeMs || 0),
+        baileysInboundQueueMonitoringAvailable: initialBaileysInboundState.monitoringAvailable === true,
+        baileysInboundQueueState: initialBaileysInboundState,
+        action: options.skipAuthStoreFlush === true ? 'close_transport_after_caller_owned_auth_store_preflight' : 'drain_inbound_handlers_baileys_queues_and_auth_signal_state_before_socket_replacement'
+    });
+    if (options.skipAuthStoreFlush === true) {
+        console.warn('[session-socket-cleanup-auth-store-flush-skipped]', {
+            sessionId,
+            reason: String(options.skipAuthStoreFlushReason || 'caller_did_not_supply_reason').slice(0, 120),
+            credentialQueuePending: credentialPersistenceQueues.has(sessionKey),
+            authWriteQueuePending: authWriteQueues.has(sessionKey),
+            signalTransactionsPending: Number(initialSignalState.pendingCount || 0),
+            action: 'caller_must_confirm_credential_auth_and_signal_queues_are_quiescent_before_cleanup'
+        });
+    }
     if (options.skipAuthStoreFlush !== true) {
         let stage = 'initial_state';
         try {
+            if (socketCloseEventObserved) {
+                stage = 'wait_inbound_processing_idle';
+                const inboundDrain = await waitForSessionInboundProcessingIdle(sessionId, Math.min(30000, authStoreTimeoutMs));
+                console.info('[session-inbound-processing-drain-result]', { sessionId, ...inboundDrain, socketCloseEventObserved, action: inboundDrain.drained ? 'application_inbound_handlers_commands_dispatch_and_quoted_persistence_are_idle' : 'block_socket_replacement_until_inbound_work_finishes' });
+                if (!inboundDrain.drained) throw new Error(`inbound_processing_not_quiescent_before_socket_replacement:${inboundDrain.activeUpserts || 0}:${inboundDrain.activeCommands || 0}:${inboundDrain.pendingCommands || 0}:${inboundDrain.dispatchPending || 0}:${inboundDrain.quotedPersistencePending || 0}`);
+                const inboundQueueDeadline = Date.now() + Math.min(30000, authStoreTimeoutMs);
+                let inboundQueueIdleSince = 0;
+                let inboundQueueLastLogAt = 0;
+                let inboundQueueState = getBaileysInboundState();
+                if (inboundQueueState.monitoringAvailable) {
+                    while (Date.now() < inboundQueueDeadline) {
+                        inboundQueueState = getBaileysInboundState();
+                        const pendingOperations = Number(inboundQueueState.pendingChatOperations || 0) + Number(inboundQueueState.pendingReceiptOperations || 0);
+                        const activePartitions = Number(inboundQueueState.activeChatPartitions || 0) + Number(inboundQueueState.activeReceiptPartitions || 0);
+                        if (pendingOperations === 0 && activePartitions === 0) {
+                            if (!inboundQueueIdleSince) inboundQueueIdleSince = Date.now();
+                            if (Date.now() - inboundQueueIdleSince >= SESSION_INBOUND_IDLE_QUIET_MS) break;
+                        } else {
+                            inboundQueueIdleSince = 0;
+                        }
+                        if (Date.now() - inboundQueueLastLogAt >= 5000) {
+                            inboundQueueLastLogAt = Date.now();
+                            console.info('[baileys-inbound-queue-drain-waiting]', { sessionId, ...inboundQueueState, elapsedMs: Date.now() - (inboundQueueDeadline - Math.min(30000, authStoreTimeoutMs)), timeoutMs: Math.min(30000, authStoreTimeoutMs) });
+                        }
+                        await new Promise(resolve => setTimeout(resolve, 75));
+                    }
+                    inboundQueueState = getBaileysInboundState();
+                    const pendingOperations = Number(inboundQueueState.pendingChatOperations || 0) + Number(inboundQueueState.pendingReceiptOperations || 0);
+                    const activePartitions = Number(inboundQueueState.activeChatPartitions || 0) + Number(inboundQueueState.activeReceiptPartitions || 0);
+                    const drained = pendingOperations === 0 && activePartitions === 0 && inboundQueueIdleSince > 0 && Date.now() - inboundQueueIdleSince >= SESSION_INBOUND_IDLE_QUIET_MS;
+                    console.info('[baileys-inbound-queue-drain-result]', { sessionId, ...inboundQueueState, drained, quietMs: inboundQueueIdleSince ? Date.now() - inboundQueueIdleSince : 0, action: drained ? 'all_baileys_private_and_group_inbound_queues_are_idle_before_auth_snapshot' : 'block_socket_replacement_until_baileys_inbound_queues_finish' });
+                    if (!drained) throw new Error(`baileys_inbound_queues_not_quiescent:${pendingOperations}:${activePartitions}`);
+                } else {
+                    console.warn('[baileys-inbound-queue-monitor-unavailable]', { sessionId, ...inboundQueueState, action: 'continue_only_after_application_upsert_and_signal_transaction_queues_are_idle' });
+                }
+            }
             if (!socketIsLive) {
                 stage = 'no_live_socket_skip_credential_snapshot';
                 clearSessionOpenReadinessRetry(sessionId);
                 if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
                 const hasQueuedWork = credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0 || !!getSignalState().pendingCount;
                 if (!hasQueuedWork) {
+                    if (oldSocket && isSocketDefinitelyClosed(oldSocket)) {
+                        try { oldSocket.ev.removeAllListeners(); }
+                        catch (error) { console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: true }); }
+                    }
                     if (session?.sock === oldSocket) session.sock = null;
                     if (session) delete session.lastAuthStoreCleanupError;
-                    console.info('[signal-auth-store-no-live-socket-skip-snapshot]', { sessionId, runtimePresent: !!session, authStatePresent: !!authState, action: 'start_new_socket_without_forcing_a_stale_credentials_snapshot' });
+                    console.info('[signal-auth-store-no-live-socket-skip-snapshot]', { sessionId, runtimePresent: !!session, authStatePresent: !!authState, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_confirmed_closed_socket_and_empty_auth_signal_queues' });
                     return true;
                 }
                 stage = 'wait_existing_credential_persistence';
@@ -14692,15 +14855,19 @@ async function cleanupSocket(sessionId, options = {}) {
                 stage = 'flush_existing_auth_writes';
                 await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
                 stage = 'wait_existing_signal_transactions';
-                if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, pairingRestartRecovery ? 100 : Math.min(350, authStoreQuietMs));
+                if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
                 const signalState = getSignalState();
                 if (Number(signalState.pendingCount || 0) > 0 || credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0) throw new Error('auth_store_not_quiescent_without_live_socket');
+                if (oldSocket && isSocketDefinitelyClosed(oldSocket)) {
+                    try { oldSocket.ev.removeAllListeners(); }
+                    catch (error) { console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: true }); }
+                }
                 if (session?.sock === oldSocket) session.sock = null;
                 if (session) delete session.lastAuthStoreCleanupError;
-                console.info('[signal-auth-store-no-live-socket-drained]', { sessionId, credentialQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, action: 'drain_existing_writes_without_snapshotting_credentials_from_a_closed_socket' });
+                console.info('[signal-auth-store-no-live-socket-drained]', { sessionId, credentialQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_closed_socket_and_all_auth_signal_writes_are_drained' });
                 return true;
             }
-            const signalQuietMs = pairingRestartRecovery ? 100 : authStoreQuietMs;
+            const signalQuietMs = Math.max(500, authStoreQuietMs);
             stage = 'wait_signal_transactions_before_snapshot';
             if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
             stage = 'wait_credential_persistence_before_snapshot';
@@ -14718,17 +14885,10 @@ async function cleanupSocket(sessionId, options = {}) {
             await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
             stage = 'wait_signal_transactions_after_snapshot';
             if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
-            if (pairingRestartRecovery) {
-                stage = 'verify_pairing_restart_auth_store';
-                const signalState = getSignalState();
-                const writeFailure = authWriteFailures.get(sessionKey);
-                if (Number(signalState.pendingCount || 0) > 0) throw new Error(`signal_auth_transaction_queue_not_quiescent:${signalState.pendingCount}:${signalState.oldestAgeMs || 0}`);
-                if (credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey)) throw new Error('signal_auth_store_queues_still_pending_after_515_flush');
-                if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure:${writeFailure.message || 'unknown'}`);
-            } else {
-                stage = 'verify_auth_store_quiescence';
-                await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, authStoreQuietMs);
-            }
+            stage = 'verify_auth_store_quiescence';
+            await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, signalQuietMs);
+            const writeFailure = authWriteFailures.get(sessionKey);
+            if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure:${writeFailure.message || 'unknown'}`);
             const signalState = getSignalState();
             if (session) delete session.lastAuthStoreCleanupError;
             console.info('[signal-auth-store-quiescent-before-reconnect]', { sessionId, recoveryMode: pairingRestartRecovery, quietMs: signalQuietMs, timeoutMs: authStoreTimeoutMs, credentialPersistenceQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authWriteQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, signalTransactionOldestAgeMs: signalState.oldestAgeMs || 0, credentialSnapshotPersisted: typeof session?.persistCredentials === 'function', socketStillOpenDuringFlush: socketIsLive && !isSocketDefinitelyClosed(oldSocket), closeEventObserved: socketCloseEventObserved });
@@ -14745,41 +14905,9 @@ async function cleanupSocket(sessionId, options = {}) {
         return true;
     }
     const ws = oldSocket.ws;
-    try { oldSocket.ev.removeAllListeners(); } catch (error) {}
-    if (options.forceTerminateForPairingRestart === true) {
-        const previousReadyState = ws?.readyState ?? ws?._socket?.readyState ?? null;
-        let terminationRequested = false;
-        if (ws && !isSocketDefinitelyClosed(oldSocket)) {
-            try {
-                if (typeof ws.terminate === 'function') {
-                    ws.terminate();
-                    terminationRequested = true;
-                }
-            } catch (error) {}
-            if (!terminationRequested) {
-                try {
-                    if (typeof ws._socket?.destroy === 'function') {
-                        ws._socket.destroy();
-                        terminationRequested = true;
-                    }
-                } catch (error) {}
-            }
-            if (!terminationRequested) {
-                try {
-                    if (typeof ws.close === 'function') {
-                        ws.close();
-                        terminationRequested = true;
-                    }
-                } catch (error) {}
-            }
-        }
-        if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
-        if (session?.sock === oldSocket) session.sock = null;
-        console.warn('[pairing-515-previous-socket-disposed]', { sessionId, previousReadyState, terminationRequested, credentialsPreserved: true, signalStorePreserved: true, replacementNotBlockedByOldTransport: true });
-        return true;
-    }
+    console.info('[session-socket-close-requested]', { sessionId, websocketPresent: !!ws, readyState: ws?.readyState ?? ws?._socket?.readyState ?? null, closeTimeoutMs: socketCloseTimeoutMs, authStoreFlushed: options.skipAuthStoreFlush !== true, action: 'close_old_transport_without_removing_listeners_until_close_is_confirmed' });
     if (ws) {
-        const isTransportClosed = () => Number(ws.readyState) === 3 || String(ws.readyState).toUpperCase() === 'CLOSED' || ws._socket?.destroyed === true;
+        const isTransportClosed = () => isSocketDefinitelyClosed(oldSocket);
         if (!isTransportClosed()) {
             const closeConfirmed = await new Promise(resolve => {
                 let settled = false;
@@ -14811,7 +14939,7 @@ async function cleanupSocket(sessionId, options = {}) {
                 if (isTransportClosed()) finish(true);
             });
             if (!closeConfirmed) {
-                console.error('[whatsapp-socket-close-unconfirmed-before-reconnect]', { sessionId, readyState: ws.readyState ?? null, authStoreWasFlushed: options.skipAuthStoreFlush !== true, action: 'retain_old_socket_reference_and_runtime_lock_block_new_socket' });
+                console.error('[whatsapp-socket-close-unconfirmed-before-reconnect]', { sessionId, readyState: ws.readyState ?? ws._socket?.readyState ?? null, closeConfirmed, authStoreWasFlushed: options.skipAuthStoreFlush !== true, listenerCountPreserved: Number(oldSocket.ev?.listenerCount?.('messages.upsert') || 0), action: 'retain_old_socket_reference_listeners_and_runtime_lock_block_new_socket' });
                 return false;
             }
         }
@@ -14819,19 +14947,23 @@ async function cleanupSocket(sessionId, options = {}) {
         console.error('[whatsapp-socket-transport-unavailable-before-reconnect]', { sessionId, authStoreWasFlushed: options.skipAuthStoreFlush !== true, action: 'retain_old_socket_reference_and_runtime_lock_block_new_socket' });
         return false;
     }
+    try {
+        oldSocket.ev.removeAllListeners();
+    } catch (error) {
+        console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: isSocketDefinitelyClosed(oldSocket) });
+    }
     if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
     if (session?.sock === oldSocket) session.sock = null;
+    console.info('[session-socket-close-confirmed]', { sessionId, readyState: ws?.readyState ?? ws?._socket?.readyState ?? null, listenerCleanupCompleted: true, authSocketDetached: typeof authState?.setAuthSocket === 'function', runtimeSocketDetached: session?.sock !== oldSocket, action: 'old_socket_closed_and_detached_before_replacement' });
     if (options.skipAuthStoreFlush !== true) {
         try {
-            await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
+            const credentialsPersistedAfterClose = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
+            if (!credentialsPersistedAfterClose) throw new Error('credential_persistence_not_quiescent_after_socket_close');
             await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
-            if (pairingRestartRecovery) {
-                if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, 100);
-                const signalState = getSignalState();
-                if (Number(signalState.pendingCount || 0) > 0 || credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0) throw new Error('signal_auth_store_not_empty_after_515_socket_close');
-            } else {
-                await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, Math.max(250, Math.min(1000, authStoreQuietMs)));
-            }
+            if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
+            await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
+            const writeFailure = authWriteFailures.get(sessionKey);
+            if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure_after_close:${writeFailure.message || 'unknown'}`);
         } catch (error) {
             if (session) session.lastAuthStoreCleanupError = String(error?.message || error).slice(0, 220);
             console.error('[signal-auth-store-post-close-verification-failed]', { sessionId, error: error?.message || String(error), errorName: error?.name || 'Error', stack: String(error?.stack || '').slice(0, 1800), recoveryMode: pairingRestartRecovery, action: 'preserve_auth_documents_and_block_replacement_until_store_recovery' });
@@ -14951,11 +15083,11 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         const pairingRestartRecovery = explicit515Restart || pairingRestartPending && pairingRestartAttempts >= 1 && !connectionEverOpened && !hasHistoricalWhatsAppConnection(expiryOwner, expiryRuntime);
         const recoverableAccountDisconnect = restartLastEvent === 'close' && !terminalReconnectFailure && [0, 408, 425, 500, 502, 503, 504, 515].includes(restartDisconnectCode) && hasRegisteredWhatsAppIdentity(expiryRuntime?.authState?.creds, expiryRuntime?.sock?.user || null);
         const reuseInMemoryAuthForReconnect = pairingRestartRecovery || recoverableAccountDisconnect;
-        const retainedPairingAuthState = reuseInMemoryAuthForReconnect && expiryRuntime?.authState?.creds && typeof expiryRuntime?.persistCredentials === 'function'
-            ? { state: expiryRuntime.authState, saveCreds: expiryRuntime.persistCredentials, signalKeyStore: expiryRuntime.signalKeyStore || null }
+        const retainedAuthState = reuseInMemoryAuthForReconnect && expiryRuntime?.authState?.creds && typeof expiryRuntime?.persistCredentials === 'function'
+            ? { state: expiryRuntime.authState, saveCreds: expiryRuntime.persistCredentials }
             : null;
-        if (recoverableAccountDisconnect) console.info('[session-registered-auth-reconnect-recovery-detected]', { sessionId, disconnectCode: restartDisconnectCode || null, lastWhatsAppEvent: restartLastEvent, memoryAuthStateAvailable: !!retainedPairingAuthState, credentialsRegistered: expiryRuntime?.authState?.creds?.registered === true, terminalReconnectFailure, action: 'reuse_registered_auth_and_signal_keys_for_nonterminal_close_without_waiting_for_store_quiescence' });
-        if (pairingRestartRecovery) console.info('[pairing-515-recovery-state-detected]', { sessionId, explicit515Restart, disconnectCode: restartDisconnectCode || null, lastWhatsAppEvent: restartLastEvent || null, connectionEverOpened, ownerAttemptPending: expiryOwner?.pairingAttemptPending === true, runtimeAttemptPending: expiryRuntime?.pairingAttemptPending === true, restartAttempts: pairingRestartAttempts, memoryAuthStateAvailable: !!retainedPairingAuthState, credentialsRegistered: expiryRuntime?.authState?.creds?.registered === true, action: 'reuse_same_in_memory_credentials_and_signal_store_after_any_515_without_waiting_for_mongo_flush' });
+        if (recoverableAccountDisconnect) console.info('[session-registered-auth-reconnect-recovery-detected]', { sessionId, disconnectCode: restartDisconnectCode || null, lastWhatsAppEvent: restartLastEvent, memoryAuthStateAvailable: !!retainedAuthState, credentialsRegistered: expiryRuntime?.authState?.creds?.registered === true, terminalReconnectFailure, action: 'reuse_registered_credentials_only_after_signal_transactions_and_auth_writes_are_drained' });
+        if (pairingRestartRecovery) console.info('[pairing-515-recovery-state-detected]', { sessionId, explicit515Restart, disconnectCode: restartDisconnectCode || null, lastWhatsAppEvent: restartLastEvent || null, connectionEverOpened, ownerAttemptPending: expiryOwner?.pairingAttemptPending === true, runtimeAttemptPending: expiryRuntime?.pairingAttemptPending === true, restartAttempts: pairingRestartAttempts, memoryAuthStateAvailable: !!retainedAuthState, credentialsRegistered: expiryRuntime?.authState?.creds?.registered === true, action: 'reuse_pairing_credentials_only_after_credential_and_signal_store_drain' });
         const pendingLockRetry = sessionLockRetryTimers.get(sessionId);
         if (pendingLockRetry) clearTimeout(pendingLockRetry);
         sessionLockRetryTimers.delete(sessionId);
@@ -14980,12 +15112,24 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         if (pendingTimer) clearTimeout(pendingTimer);
         reconnectTimers.delete(sessionId);
         const previousSocketRuntime = activeSessions.get(sessionId);
-        const recoveryFromClosedSocket = !!previousSocketRuntime?.sock && (isSocketDefinitelyClosed(previousSocketRuntime.sock) || String(previousSocketRuntime.lastWhatsAppEvent || '').toLowerCase() === 'close');
-        const forceClosedSocketRecovery = recoveryFromClosedSocket && !!retainedPairingAuthState;
-        const fastAuthReconnectCleanup = pairingRestartRecovery || forceClosedSocketRecovery;
-        const previousSocketCleanupReady = await runStartStage('previous_socket_cleanup', () => cleanupSocket(sessionId, fastAuthReconnectCleanup ? { pairingRestartRecovery: true, skipAuthStoreFlush: true, forceTerminateForPairingRestart: true, credentialPersistenceTimeoutMs: PAIRING_515_CREDENTIAL_TIMEOUT_MS, authStoreTimeoutMs: PAIRING_515_STORE_TIMEOUT_MS, authStoreQuietMs: 150, socketCloseTimeoutMs: 1000 } : {}), fastAuthReconnectCleanup ? 12000 : 60000);
+        const previousSocketState = {
+            socketPresent: !!previousSocketRuntime?.sock,
+            socketDefinitelyClosed: !previousSocketRuntime?.sock || isSocketDefinitelyClosed(previousSocketRuntime.sock),
+            lastWhatsAppEvent: String(previousSocketRuntime?.lastWhatsAppEvent || '').toLowerCase() || null,
+            disconnectCode: Number(previousSocketRuntime?.lastDisconnectCode || 0) || null,
+            signalTransactions: previousSocketRuntime?.authState?.getSignalTransactionState?.() || null
+        };
+        console.info('[session-reconnect-previous-socket-state]', { sessionId, ...previousSocketState, pairingRestartRecovery, registeredAuthAvailable: !!retainedAuthState, action: 'drain_all_signal_and_auth_work_before_any_socket_replacement' });
+        const previousSocketCleanupOptions = {
+            pairingRestartRecovery,
+            credentialPersistenceTimeoutMs: 30000,
+            authStoreTimeoutMs: 45000,
+            authStoreQuietMs: 1200,
+            socketCloseTimeoutMs: 5000
+        };
+        const previousSocketCleanupReady = await runStartStage('previous_socket_cleanup', () => cleanupSocket(sessionId, previousSocketCleanupOptions), 65000);
         if (previousSocketCleanupReady) {
-            if (retainedPairingAuthState) {
+            if (retainedAuthState) {
                 Promise.resolve().then(() => clearSessionRestoreFailure(sessionId, activeSessions.get(sessionId))).then(() => console.info('[session-reconnect-restore-marker-cleared-background]', { sessionId, socketRestartNotBlockedByMongo: true })).catch(error => console.warn('[session-reconnect-restore-marker-clear-failed]', { sessionId, error: error?.message || String(error), action: 'continue_socket_restart_without_waiting_for_restore_marker_cleanup' }));
             } else {
                 await runStartStage('clear_restore_failure', () => clearSessionRestoreFailure(sessionId, activeSessions.get(sessionId)), 5000);
@@ -15002,11 +15146,10 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         }
         let state;
         let saveCreds;
-        if (retainedPairingAuthState) {
-            state = retainedPairingAuthState.state;
-            saveCreds = retainedPairingAuthState.saveCreds;
-            console.info('[pairing-515-in-memory-auth-state-reused]', { sessionId, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), signalKeyStoreReused: !!retainedPairingAuthState.signalKeyStore, mongoAuthReloadSkipped: true, action: 'create_replacement_socket_with_the_same_live_credentials_and_signal_keys' });
-            Promise.resolve().then(() => saveCreds()).catch(error => console.warn('[pairing-515-in-memory-auth-state-background-save-failed]', { sessionId, error: error?.message || String(error) }));
+        if (retainedAuthState) {
+            state = retainedAuthState.state;
+            saveCreds = retainedAuthState.saveCreds;
+            console.info('[session-reconnect-auth-state-reused-after-drain]', { sessionId, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), mongoAuthReloadSkipped: true, credentialQueueEmpty: !credentialPersistenceQueues.has(String(sessionId)), authWriteQueueEmpty: !authWriteQueues.has(String(sessionId)), signalTransactionsPending: Number(state.getSignalTransactionState?.().pendingCount || 0), action: 'reuse_in_memory_credentials_after_verified_drain_without_issuing_an_extra_background_save' });
         } else {
             ({ state, saveCreds } = await runStartStage('mongo_auth_state_load', () => useMongoAuthState(sessionId, expectExisting), 30000));
         }
@@ -15043,7 +15186,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         } catch (e) {}
         const existingSessionRecordForStart = activeSessions.get(sessionId);
         const connectionFormat = normalizeConnectionFormat(existingSessionRecordForStart?.format || initialOwnerDoc?.format || initialOwnerDoc?.Format || format, 'pair');
-        console.info('[session-connection-format]', { sessionId, format: connectionFormat, source: existingSessionRecordForStart?.format ? 'active_session' : initialOwnerDoc?.format || initialOwnerDoc?.Format ? 'session_owners' : 'requested_or_default', pairing515Recovery: explicit515Restart, memoryAuthReused: !!retainedPairingAuthState, registeredAccountReconnect: recoverableAccountDisconnect });
+        console.info('[session-connection-format]', { sessionId, format: connectionFormat, source: existingSessionRecordForStart?.format ? 'active_session' : initialOwnerDoc?.format || initialOwnerDoc?.Format ? 'session_owners' : 'requested_or_default', pairing515Recovery: explicit515Restart, memoryAuthReused: !!retainedAuthState, registeredAccountReconnect: recoverableAccountDisconnect });
 
         const baileysLogLevelRaw = String(process.env.BAILEYS_LOG_LEVEL || 'warn').trim().toLowerCase();
         const baileysLogLevel = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'].includes(baileysLogLevelRaw) ? baileysLogLevelRaw : 'warn';
@@ -15061,7 +15204,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         });
         const baileysLogger = createRenderPinoLogger({ level: baileysLogLevel, base: { sessionId, component: 'baileys' } });
         const signalKeyStoreLogger = createRenderPinoLogger({ level: signalStoreLogLevel, base: { sessionId, component: 'signal-key-store' } });
-        const cachedSignalKeyStore = retainedPairingAuthState?.signalKeyStore || createDurableSignalKeyStore(state.keys, signalKeyStoreLogger);
+        const cachedSignalKeyStore = createDurableSignalKeyStore(state.keys, signalKeyStoreLogger);
         let sock;
         sock = makeWASocket({
             version,
@@ -15266,7 +15409,10 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 return undefined;
             }
         });
-        console.info('[session-reconnect-socket-created]', { sessionId, recovery515: explicit515Restart, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), socketWebSocketReadyState: sock?.ws?.readyState ?? null, signalKeyStoreReused: !!retainedPairingAuthState?.signalKeyStore, startupStage: 'replacement_socket_created' });
+        const baileysInboundQueueMonitorAvailable = typeof cachedSignalKeyStore?.getTfbotInboundQueueState === 'function';
+        if (baileysInboundQueueMonitorAvailable) state.getBaileysInboundQueueState = () => cachedSignalKeyStore.getTfbotInboundQueueState();
+        console.info('[baileys-inbound-queue-monitor-attached]', { sessionId, available: baileysInboundQueueMonitorAvailable, action: baileysInboundQueueMonitorAvailable ? 'expose_private_and_group_decrypt_queue_depth_for_safe_socket_drain' : 'continue_with_session_upsert_and_signal_transaction_drain_only' });
+        console.info('[session-reconnect-socket-created]', { sessionId, recovery515: explicit515Restart, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), socketWebSocketReadyState: sock?.ws?.readyState ?? null, signalKeyStoreRecreatedAfterDrain: true, previousSignalCacheReused: false, baileysInboundQueueMonitorAvailable, startupStage: 'replacement_socket_created' });
         startupStage = 'replacement_socket_created';
 
         attachTfbotSignalLidMappingAdapter(sessionId, sock);
@@ -16159,23 +16305,51 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     willReconnect: !requiresReauthentication && !disconnectIsForbidden
                 });
                 
+                const closeInboundState = sessionInboundUpsertActivity.get(String(sessionId)) || {};
+                const closeCommandQueue = inboundCommandQueues.get(String(sessionId)) || {};
+                let closeSignalState = { pendingCount: 0, oldestAgeMs: 0, lastActivityAt: 0 };
                 try {
-                    sock.ev.removeAllListeners();
-                    if (sock.ws) sock.ws.close();
-                } catch (closeError) {
-                    console.error('[whatsapp-close-cleanup]', { sessionId, error: closeError?.message || String(closeError) });
+                    closeSignalState = currentSession?.authState?.getSignalTransactionState?.() || closeSignalState;
+                } catch (signalStateError) {
+                    closeSignalState = { ...closeSignalState, stateError: String(signalStateError?.message || signalStateError).slice(0, 180) };
                 }
+                console.info('[whatsapp-close-event-awaiting-safe-cleanup]', {
+                    sessionId,
+                    statusCode: statusCode ?? null,
+                    disconnectErrorName: lastDisconnect?.error?.name || lastDisconnect?.error?.constructor?.name || null,
+                    disconnectReason,
+                    disconnectStack: String(lastDisconnect?.error?.stack || '').slice(0, 1600) || null,
+                    websocketReadyState: sock?.ws?.readyState ?? sock?.ws?._socket?.readyState ?? null,
+                    websocketIsOpen: sock?.ws?.isOpen ?? null,
+                    socketDefinitelyClosed: isSocketDefinitelyClosed(sock),
+                    messageUpsertListeners: Number(sock?.ev?.listenerCount?.('messages.upsert') ?? sock?.ev?.rawListeners?.('messages.upsert')?.length ?? 0),
+                    activeInboundUpserts: Number(closeInboundState.active || 0),
+                    totalInboundUpserts: Number(closeInboundState.total || 0),
+                    activeCommands: Number(closeCommandQueue.inFlight ?? closeCommandQueue.active ?? 0),
+                    pendingCommands: Number(closeCommandQueue.pending || 0),
+                    readyCommands: Number(closeCommandQueue.ready?.length || 0),
+                    dispatchPending: Number(inboundMessagePreDispatchCounts.get(String(sessionId)) || 0),
+                    quotedPersistencePending: [...quotedMessagePersistenceQueues.keys()].filter(key => key.startsWith(`quoted:${sessionId}:`)).length,
+                    signalTransactionsPending: Number(closeSignalState.pendingCount || 0),
+                    signalTransactionOldestAgeMs: Number(closeSignalState.oldestAgeMs || 0),
+                    credentialPersistencePending: credentialPersistenceQueues.has(String(sessionId)),
+                    authWriteQueuePending: authWriteQueues.has(String(sessionId)),
+                    authWriteFailureCount: Number(authWriteFailures.get(String(sessionId))?.failures?.length || 0),
+                    action: 'keep_socket_event_listeners_until_inbound_and_auth_signal_drain_is_confirmed'
+                });
+                let closeSocketCleanupReady = false;
+                try {
+                    closeSocketCleanupReady = await cleanupSocket(sessionId, { credentialPersistenceTimeoutMs: 30000, authStoreTimeoutMs: 45000, authStoreQuietMs: 1200, socketCloseTimeoutMs: 5000 });
+                } catch (closeSocketCleanupError) {
+                    console.error('[whatsapp-close-safe-cleanup-failed]', { sessionId, errorName: closeSocketCleanupError?.name || 'Error', error: String(closeSocketCleanupError?.message || closeSocketCleanupError).slice(0, 300), stack: String(closeSocketCleanupError?.stack || '').slice(0, 1400), action: 'retain_socket_runtime_reference_and_block_unsafe_replacement' });
+                }
+                console.info('[whatsapp-close-safe-cleanup-result]', { sessionId, ready: closeSocketCleanupReady, socketReferenceRetained: activeSessions.get(sessionId)?.sock === sock, inboundUpsertsActive: Number(sessionInboundUpsertActivity.get(String(sessionId))?.active || 0), signalTransactionsPending: Number(currentSession?.authState?.getSignalTransactionState?.().pendingCount || 0), credentialPersistencePending: credentialPersistenceQueues.has(String(sessionId)), authWriteQueuePending: authWriteQueues.has(String(sessionId)), action: closeSocketCleanupReady ? 'old_socket_drained_detached_and_safe_for_status_transition' : 'keep_old_socket_reference_and_retry_cleanup_before_replacement' });
 
                 if (disconnectIsForbidden) {
                     try {
                         const currentRecord = activeSessions.get(sessionId);
                         const forbiddenAt = new Date(closeAt);
-                        let authCleanupReady = false;
-                        try {
-                            authCleanupReady = await cleanupSocket(sessionId, { credentialPersistenceTimeoutMs: 20000, authStoreTimeoutMs: 30000, authStoreQuietMs: 500, socketCloseTimeoutMs: 1000 });
-                        } catch (authCleanupError) {
-                            console.warn('[whatsapp-forbidden-auth-flush-failed]', { sessionId, error: authCleanupError?.message || String(authCleanupError), credentialsPreserved: true, authDocumentsDeleted: false });
-                        }
+                        const authCleanupReady = closeSocketCleanupReady;
                         await db.collection('session_owners').updateOne(
                             { sessionId },
                             { $set: { whatsappForbidden: true, connectionStatus: 'forbidden_wait', socketAuthenticated: false, socketReady: false, pairingPending: false, pairingAttemptPending: false, reauthRequired: false, credentialsRevoked: false, lastAuthFailureAt: forbiddenAt, lastAuthFailure: 'whatsapp_forbidden', lastWhatsAppEvent: 'close', lastWhatsAppEventAt: forbiddenAt, lastDisconnectCode: 403, lastDisconnectReason: disconnectReason, disconnectTime: forbiddenAt, unconnectedSinceAt: forbiddenAt, invalidStatusSinceAt: null, invalidStatusExpiresAt: null, statusUpdatedAt: forbiddenAt, updatedAt: forbiddenAt }, $unset: { nextRestoreRetryAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, pairingExpiredAt: 1, pairingCleanupPending: 1 } },
@@ -16194,7 +16368,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             currentRecord.lastDisconnectReason = disconnectReason;
                             currentRecord.reauthRequired = false;
                             currentRecord.reconnectAttempts = 0;
-                            if (currentRecord.sock === sock && (!authCleanupReady || isSocketDefinitelyClosed(sock))) currentRecord.sock = null;
+                            if (currentRecord.sock === sock && authCleanupReady) currentRecord.sock = null;
                         }
                         const pendingReconnect = reconnectTimers.get(sessionId);
                         if (pendingReconnect) clearTimeout(pendingReconnect);
@@ -16219,7 +16393,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             currentRecord.active = false;
                             currentRecord.lastDisconnectCode = 403;
                             currentRecord.lastDisconnectReason = disconnectReason;
-                            currentRecord.sock = null;
+                            if (closeSocketCleanupReady) currentRecord.sock = null;
                         }
                         const pendingReconnect = reconnectTimers.get(sessionId);
                         if (pendingReconnect) clearTimeout(pendingReconnect);
@@ -16247,12 +16421,16 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             currentRecord.lastDisconnectReason = disconnectReason;
                             currentRecord.reauthRequired = true;
                             currentRecord.deviceRemoved = true;
-                            currentRecord.sock = null;
+                            if (closeSocketCleanupReady) currentRecord.sock = null;
                         }
                         const pendingReconnect = reconnectTimers.get(sessionId);
                         if (pendingReconnect) clearTimeout(pendingReconnect);
                         reconnectTimers.delete(sessionId);
-                        await releaseSessionRuntimeLock(sessionId);
+                        if (authCleanupReady) {
+                            await releaseSessionRuntimeLock(sessionId);
+                        } else {
+                            scheduleTerminalSocketCleanupRetry(sessionId, sock, 'whatsapp_forbidden_cleanup_not_confirmed');
+                        }
                         clearPairingChallengeTimer(sessionId);
                         clearPairingRestartWatchdog(sessionId);
                         clearPairing515SocketOpenWatchdog(sessionId);
@@ -16281,12 +16459,16 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             currentRecord.lastDisconnectCode = statusCode ?? null;
                             currentRecord.lastDisconnectReason = disconnectReason;
                             currentRecord.reauthRequired = true;
-                            currentRecord.sock = null;
+                            if (closeSocketCleanupReady) currentRecord.sock = null;
                         }
                         const logoutTimer = reconnectTimers.get(sessionId);
                         if (logoutTimer) clearTimeout(logoutTimer);
                         reconnectTimers.delete(sessionId);
-                        await releaseSessionRuntimeLock(sessionId);
+                        if (closeSocketCleanupReady) {
+                            await releaseSessionRuntimeLock(sessionId);
+                        } else {
+                            scheduleTerminalSocketCleanupRetry(sessionId, sock, 'reauth_required_cleanup_not_confirmed');
+                        }
                         clearPairingChallengeTimer(sessionId);
                         clearPairing515SocketOpenWatchdog(sessionId);
                         const connectionNeverOpened = currentRecord?.connectionEverOpened === false && closeOwnerState?.connectionEverOpened === false;
@@ -16301,7 +16483,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     if (currentSession) {
                         currentSession.status = 'deconnecte';
                         currentSession.active = false;
-                        currentSession.sock = sock;
+                        currentSession.sock = closeSocketCleanupReady ? null : sock;
                         currentSession.pairingAttemptPending = true;
                         currentSession.pairingRestartAttempts = pairingRestartAttempts + 1;
                         currentSession.pairingChallengeStartedAt = new Date(originalChallengeAt).getTime();
@@ -16322,7 +16504,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     if (currentSession) {
                         currentSession.status = 'deconnecte';
                         currentSession.active = false;
-                        currentSession.sock = null;
+                        currentSession.sock = closeSocketCleanupReady ? null : sock;
                         currentSession.pairingAttemptPending = true;
                         currentSession.pairingChallengeStartedAt = new Date(originalChallengeAt).getTime();
                         currentSession.lastDisconnectCode = 515;
@@ -16341,7 +16523,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     if (currentSession) {
                         currentSession.status = 'deconnecte';
                         currentSession.active = false;
-                        currentSession.sock = null;
+                        currentSession.sock = closeSocketCleanupReady ? null : sock;
                         currentSession.pairingAttemptPending = true;
                         currentSession.pairingChallengeStartedAt = new Date(originalChallengeAt).getTime();
                     }
@@ -20075,7 +20257,7 @@ async function expireInvalidStatusSession(sessionId, expectedInvalidSinceAt) {
         return false;
     }
     if (runtime?.sock) {
-        const socketClosed = await cleanupSocket(id, { skipAuthStoreFlush: true, forceTerminateForPairingRestart: true, socketCloseTimeoutMs: 1000 }).catch(error => {
+        const socketClosed = await cleanupSocket(id, { socketCloseTimeoutMs: 5000, credentialPersistenceTimeoutMs: 30000, authStoreTimeoutMs: 45000, authStoreQuietMs: 1200 }).catch(error => {
             console.warn('[session-invalid-status-socket-cleanup-failed]', { sessionId: id, error: error?.message || String(error) });
             return false;
         });
@@ -20936,10 +21118,10 @@ async function main() {
         messageProcessingClaimsReclaimOnlyExpiredOrPreviousDeployment: true,
         messageProcessingLeaseMs: MESSAGE_PROCESSING_LEASE_MS,
         authWritesAllowSessionScopedBootstrapUntilIdentity: true,
-        pairingAuthPreservedOnTransientFailure: 'all_515_restart_required_events_reconnect_with_same_credentials_without_pairing_expiry_or_auth_deletion',
-        pairing515FirstCloseAction: 'reconnect_even_if_runtime_status_changed_from_deconnecte_to_synchronisation',
-        pairing515SecondCloseAction: 'reuse_same_in_memory_auth_credentials_and_signal_key_store_without_mongo_reload',
-        pairing515AuthStoreTimeoutAction: 'do_not_block_515_restart_on_auth_store_flush_when_same_memory_state_is_available',
+        pairingAuthPreservedOnTransientFailure: 'reuse_registered_credentials_only_after_auth_writes_and_signal_transactions_are_drained',
+        pairing515FirstCloseAction: 'drain_credential_auth_and_signal_queues_before_replacement_socket',
+        pairing515SecondCloseAction: 'reuse_in_memory_credentials_after_verified_drain_and_recreate_empty_signal_cache',
+        pairing515AuthStoreTimeoutAction: 'block_socket_replacement_until_credential_auth_and_signal_store_are_quiescent',
         pairing515ReconnectStatusGate: 'authenticated_socket_or_explicit_terminal_state_only_no_deconnecte_string_gate',
         pairingSocketProfile: 'beta_ubuntu_chrome_20_0_04_mark_online_fire_init_queries_keepalive_30000',
         pairing515RestartLimit: 0,
@@ -21000,9 +21182,9 @@ async function main() {
         signalSessionRecordStorage: 'structured-object-with-_sessions-and-version',
         signalBinaryKeyCategories: ['sender-key', 'identity-key'],
         signalSessionRecordValidation: 'accept-serialized-session-record-object',
-        signalKeyStoreTransaction: 'per-peer-or-group-reentrant-serialized-transaction-with-session-fencing',
+        signalKeyStoreTransaction: 'private-peer-and-whole-group-serialized-transaction-with-session-fencing',
         signalCryptoOperations: 'decrypt-encrypt-pairwise-and-group-methods-wrapped-in-keyed-transaction',
-        inboundMessageProcessing: 'per-chat-message-decrypt-and-receipt-retry-queues-global-mutex-event-publication-only',
+        inboundMessageProcessing: 'per-private-chat-and-whole-group-serial-decrypt-queues_with_independent_chat_concurrency_and_ordered_event_publication',
         inboundMessageLatencyDiagnostics: 'chat-queue-decrypt-receipt-queue-global-mutex-and-pre-upsert-duration',
         accountAliveClock: 'persisted-account-first-connected-at-preserved-across-runtime-restores',
         invalidSignalSessionRecordHandling: 'preserve-invalid-record-and-skip-unusable-value',
@@ -21091,17 +21273,46 @@ const tfbotHealthDiagnosticTimer = setInterval(() => {
     try {
         const now = Date.now();
         const sessions = [...activeSessions.entries()].map(([sessionId, runtime]) => {
-            const lastUpsert = tfbotSessionInboundDiagnostics.get(sessionId)?.lastInboundUpsertAt || runtime?.inboundDiagnostics?.lastInboundUpsertAt || null;
+            const sessionKey = String(sessionId);
+            const inboundDiagnostic = tfbotSessionInboundDiagnostics.get(sessionKey) || runtime?.inboundDiagnostics || {};
+            const lastUpsert = inboundDiagnostic.lastInboundUpsertAt || null;
             const lastUpsertMs = lastUpsert ? new Date(lastUpsert).getTime() : 0;
+            const lastWhatsAppEventAt = Number(runtime?.lastWhatsAppEventAt || 0);
+            const signalState = runtime?.authState?.getSignalTransactionState?.() || { pendingCount: 0, oldestAgeMs: 0, lastActivityAt: 0 };
+            let baileysInboundQueueState = { monitoringAvailable: false, activeChatPartitions: 0, pendingChatOperations: 0, maximumChatQueueDepth: 0, activeReceiptPartitions: 0, pendingReceiptOperations: 0, maximumReceiptQueueDepth: 0 };
+            try {
+                if (typeof runtime?.authState?.getBaileysInboundQueueState === 'function') baileysInboundQueueState = { monitoringAvailable: true, ...runtime.authState.getBaileysInboundQueueState() };
+            } catch (error) {
+                baileysInboundQueueState = { ...baileysInboundQueueState, monitoringError: String(error?.message || error).slice(0, 180) };
+            }
+            const authWriteFailure = authWriteFailures.get(sessionKey);
             return {
-                sessionHash: shortLogHash(sessionId),
+                sessionHash: shortLogHash(sessionKey),
                 status: String(runtime?.status || 'unknown'),
                 socketAuthenticated: isAuthenticatedSocketOperational(runtime, runtime?.sock),
                 socketReady: isWhatsAppSocketReady(runtime, runtime?.sock),
+                socketOpen: !!runtime?.sock && !isSocketDefinitelyClosed(runtime.sock),
                 messageUpsertListeners: Number(runtime?.sock?.ev?.listenerCount?.('messages.upsert') ?? runtime?.sock?.ev?.rawListeners?.('messages.upsert')?.length ?? 0),
-                sessionDraining: workerDrainingSessionIds.has(sessionId),
+                sessionDraining: workerDrainingSessionIds.has(sessionKey),
+                startupStage: String(runtime?.startupStage || '') || null,
+                startupStageAgeMs: Number(runtime?.startupStageAt || 0) ? Math.max(0, now - Number(runtime.startupStageAt)) : null,
+                lastWhatsAppEvent: String(runtime?.lastWhatsAppEvent || '') || null,
+                lastWhatsAppEventAgeMs: lastWhatsAppEventAt ? Math.max(0, now - lastWhatsAppEventAt) : null,
+                lastDisconnectCode: Number(runtime?.lastDisconnectCode || 0) || null,
+                reconnectAttempt: Number(runtime?.reconnectAttempts || 0),
+                reconnectTimerPending: reconnectTimers.has(sessionKey),
+                sessionLockRetryPending: sessionLockRetryTimers.has(sessionKey),
                 lastUpsertAgeMs: lastUpsertMs ? Math.max(0, now - lastUpsertMs) : null,
-                lastUpsertType: tfbotSessionInboundDiagnostics.get(sessionId)?.lastInboundUpsertType || null
+                lastUpsertType: inboundDiagnostic.lastInboundUpsertType || null,
+                credentialPersistencePending: credentialPersistenceQueues.has(sessionKey),
+                authWriteQueuePending: authWriteQueues.has(sessionKey),
+                authWriteFailureCount: Number(authWriteFailure?.failures?.length || 0),
+                authWriteLastFailure: authWriteFailure?.message ? String(authWriteFailure.message).slice(0, 180) : null,
+                signalTransactionsPending: Number(signalState.pendingCount || 0),
+                signalTransactionOldestAgeMs: Number(signalState.oldestAgeMs || 0),
+                signalLastActivityAgeMs: Number(signalState.lastActivityAt || 0) ? Math.max(0, now - Number(signalState.lastActivityAt)) : null,
+                baileysInboundQueues: baileysInboundQueueState,
+                lastAuthStoreCleanupError: runtime?.lastAuthStoreCleanupError ? String(runtime.lastAuthStoreCleanupError).slice(0, 180) : null
             };
         });
         console.info('[tfbot-health-heartbeat]', {
@@ -21116,6 +21327,23 @@ const tfbotHealthDiagnosticTimer = setInterval(() => {
             workerHost: TFBOT_CLUSTER_INSTANCE_HOST || TFBOT_CLUSTER_INSTANCE_URL || null,
             sessionCount: sessions.length,
             authenticatedSessionCount: sessions.filter(session => session.socketAuthenticated).length,
+            inboundHandlersInFlight: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0),
+            commandQueueCount: inboundCommandQueues.size,
+            reconnectTimerCount: reconnectTimers.size,
+            sessionLockRetryTimerCount: sessionLockRetryTimers.size,
+            sessionStartCount: sessionStartPromises.size,
+            diagnosticLog: {
+                retainedLines: tfbotDiagnosticRecentLines.length,
+                retainedBytes: tfbotDiagnosticRecentBytes,
+                maximumLines: TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES,
+                maximumBytes: TFBOT_DIAGNOSTIC_MEMORY_MAX_BYTES,
+                queuedLines: tfbotDiagnosticQueue.length,
+                queuedBytes: tfbotDiagnosticQueuedBytes,
+                totalLinesSinceStart: tfbotDiagnosticTotalLines,
+                evictedLines: tfbotDiagnosticEvictedLines,
+                droppedEntries: tfbotDiagnosticDroppedEntries,
+                diskAvailable: tfbotDiagnosticDiskAvailable
+            },
             sessions
         });
     } catch (error) {
