@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'r236';
+const TFBOT_CLUSTER_CODE_REVISION = 'r237';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -71,9 +71,9 @@ const SIGNAL_RECOVERY_THRESHOLD = Math.max(3, Math.min(10, Number(process.env.SI
 const SIGNAL_RECOVERY_WINDOW_MS = Math.max(10000, Math.min(180000, Number(process.env.SIGNAL_RECOVERY_WINDOW_MS || 60000)));
 const SIGNAL_RECOVERY_COOLDOWN_MS = Math.max(60000, Math.min(3600000, Number(process.env.SIGNAL_RECOVERY_COOLDOWN_MS || 120000)));
 const SIGNAL_GROUP_SENDER_KEY_RECOVERY_COOLDOWN_MS = Math.max(30000, Math.min(1800000, Number(process.env.SIGNAL_GROUP_SENDER_KEY_RECOVERY_COOLDOWN_MS || 120000)));
-const SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD = 2;
+const SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD = Math.max(3, Math.min(8, Number(process.env.SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD || 4)));
 const SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS = Math.max(15000, Math.min(600000, Number(process.env.SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS || 45000)));
-const SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS = new Set(['message_counter_error', 'bad_mac', 'signal_session_missing']);
+const SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS = new Set(['signal_session_missing']);
 const SIGNAL_PEER_AUTO_HEAL_MAX_ALIASES = 2;
 
 function isSignalDecryptionFailure(args) {
@@ -351,7 +351,7 @@ for (const level of Object.keys(tfbotOriginalConsole)) {
             if (operationalLog) {
                 const sessionMatch = serialized.match(/session(?:Id|_id)?["'=:\s]+([A-Za-z0-9_-]{8,120})/i);
                 const sessionHash = sessionMatch ? shortLogHash(sessionMatch[1]) : null;
-                const record = { name: 'TFBot', sessionId: sessionHash, date: new Date().toISOString(), level: level.toUpperCase(), event: sanitizeTfbotDiagnosticLog(String(args.find(value => typeof value === 'string') || 'runtime'), '').slice(0, 180), content: sanitizeTfbotDiagnosticLog(serialized, '') };
+                const record = { name: 'TFBot', host: String(process.env.RENDER_EXTERNAL_HOSTNAME || process.env.HOSTNAME || '').trim() || null, instanceId: String(process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || '').trim().slice(0, 180) || null, processId: process.pid, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, sessionId: sessionHash, date: new Date().toISOString(), level: level.toUpperCase(), event: sanitizeTfbotDiagnosticLog(String(args.find(value => typeof value === 'string') || 'runtime'), '').slice(0, 180), content: sanitizeTfbotDiagnosticLog(serialized, '') };
                 enqueueTfbotDiagnosticRecord(record);
             }
         } catch (error) {
@@ -1827,7 +1827,7 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'verified_private_peer_sessions_only;_group_sender_key_failures_and_own_account_sessions_protected', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_40mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'verified_private_peer_session_missing_only;_counter_mac_group_sender_key_and_own_account_sessions_preserved', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_40mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
 enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
@@ -2243,7 +2243,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-r236-safe-signal-reconnect-group-serialization-full-diagnostics';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-r237-safe-reconnect-unconditional-inbound-drain-native-group-keys';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2452,11 +2452,6 @@ const PAIRING_515_CREDENTIAL_TIMEOUT_MS = Math.max(15000, Math.min(90000, Number
 const PAIRING_515_STORE_TIMEOUT_MS = Math.max(15000, Math.min(120000, Number(process.env.PAIRING_515_STORE_TIMEOUT_MS) || 90000));
 const PAIRING_515_RESTART_OPEN_TIMEOUT_MS = Math.max(30000, Math.min(600000, Number(process.env.PAIRING_515_RESTART_OPEN_TIMEOUT_MS) || 90000));
 const EXPLICIT_LOGOUT_CLEANUP_DELAY_MS = 220000;
-const GROUP_SENDER_KEY_SEND_RESET_COOLDOWN_MS = Math.max(60000, Number(process.env.GROUP_SENDER_KEY_SEND_RESET_COOLDOWN_MS) || 6 * 60 * 60 * 1000);
-const GROUP_SENDER_KEY_RESET_EVERY_SEND = true;
-const GROUP_SENDER_KEY_RESET_ON_SEND = true;
-const groupSenderKeyResetAt = new Map();
-const groupSenderKeyResetInFlight = new Map();
 const GROUP_METADATA_CACHE_TTL_MS = Math.max(30000, Number(process.env.GROUP_METADATA_CACHE_TTL_MS) || 300000);
 const GROUP_SETTINGS_CACHE_MAX_ENTRIES = Math.max(200, Math.min(20000, Number(process.env.GROUP_SETTINGS_CACHE_MAX_ENTRIES) || 4000));
 const ACTIVE_DEL2_CACHE_MAX_ENTRIES = Math.max(100, Math.min(10000, Number(process.env.ACTIVE_DEL2_CACHE_MAX_ENTRIES) || 2000));
@@ -3094,8 +3089,6 @@ function cleanupSessionVolatileCaches(sessionId) {
     sessionInboundUpsertActivity.delete(id);
     sessionStartStartedAt.delete(id);
     sessionReconnectDeferredStarts.delete(id);
-    for (const key of [...groupSenderKeyResetAt.keys()]) if (key.startsWith(groupPrefix)) groupSenderKeyResetAt.delete(key);
-    for (const key of [...groupSenderKeyResetInFlight.keys()]) if (key.startsWith(groupPrefix)) groupSenderKeyResetInFlight.delete(key);
     for (const key of [...groupSettingsCache.keys()]) if (key.startsWith(`${id}_`)) { groupSettingsCache.delete(key); groupSettingsCacheTimes.delete(key); }
     for (const key of [...activeDel2UsersCache.keys()]) if (key.startsWith(`${id}_`)) { activeDel2UsersCache.delete(key); activeDel2UsersCacheTimes.delete(key); }
     for (const key of [...activeDel3RulesCache.keys()]) if (key.startsWith(`${id}_`)) { activeDel3RulesCache.delete(key); activeDel3RulesCacheTimes.delete(key); }
@@ -4584,7 +4577,6 @@ async function resetSessionGroupSenderKeyMemory(sessionId, reason = 'group_membe
     for (const groupJid of groupIds) {
         try {
             await promiseWithTimeout(keyStore.set({ 'sender-key-memory': { [groupJid]: null } }), 8000, 'Reset group sender-key memory');
-            setBoundedMapEntry(groupSenderKeyResetAt, `${sessionId}:${groupJid}`, Date.now(), 5000);
             resetCount++;
         } catch (error) {
             console.warn('[sender-key-memory-group-reset-failed]', { sessionId, groupJid, reason, error: error?.message || String(error) });
@@ -4594,48 +4586,6 @@ async function resetSessionGroupSenderKeyMemory(sessionId, reason = 'group_membe
     return resetCount;
 }
 
-async function resetGroupSenderKeyMemoryBeforeSend(sessionId, groupJid) {
-    const normalizedGroupJid = String(groupJid || '').trim();
-    if (!GROUP_SENDER_KEY_RESET_ON_SEND || !sessionId || !/@g\.us$/i.test(normalizedGroupJid)) return false;
-    const cacheKey = `${sessionId}:${normalizedGroupJid}`;
-    const lastResetAt = Number(groupSenderKeyResetAt.get(cacheKey) || 0);
-    if (!GROUP_SENDER_KEY_RESET_EVERY_SEND && lastResetAt && Date.now() - lastResetAt < GROUP_SENDER_KEY_SEND_RESET_COOLDOWN_MS) {
-        console.info('[group-sender-key-preparation-reused]', { sessionId, groupJid: normalizedGroupJid, cooldownRemainingMs: Math.max(0, GROUP_SENDER_KEY_SEND_RESET_COOLDOWN_MS - (Date.now() - lastResetAt)), action: 'reuse_sender_key_memory_after_recent_successful_preparation' });
-        return true;
-    }
-    const pending = groupSenderKeyResetInFlight.get(cacheKey);
-    if (pending) return pending;
-    const active = activeSessions.get(sessionId);
-    const keyStore = active?.signalKeyStore || active?.sock?.authState?.keys;
-    if (!keyStore || typeof keyStore.set !== 'function') {
-        console.warn('[group-sender-key-memory-reset-skipped]', { sessionId, groupJid: normalizedGroupJid, reason: 'signal_key_store_not_attached' });
-        return false;
-    }
-    const operation = (async () => {
-        try {
-            await promiseWithTimeout(keyStore.set({ 'sender-key-memory': { [normalizedGroupJid]: null } }), 8000, 'Initial group sender-key memory reset');
-            setBoundedMapEntry(groupSenderKeyResetAt, cacheKey, Date.now(), 5000);
-            while (groupSenderKeyResetAt.size > 10000) groupSenderKeyResetAt.delete(groupSenderKeyResetAt.keys().next().value);
-            console.info(GROUP_SENDER_KEY_RESET_EVERY_SEND ? '[group-sender-key-memory-reset-before-every-send]' : '[group-sender-key-memory-cooldown-reset]', {
-                sessionId,
-                groupJid: normalizedGroupJid,
-                resetEverySend: GROUP_SENDER_KEY_RESET_EVERY_SEND,
-                cooldownMs: GROUP_SENDER_KEY_RESET_EVERY_SEND ? 0 : GROUP_SENDER_KEY_SEND_RESET_COOLDOWN_MS,
-                action: GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'clear_sender_key_memory_before_each_group_send_to_reissue_distribution' : 'reset_once_per_group_cooldown'
-            });
-            return true;
-        } catch (error) {
-            console.warn('[group-sender-key-memory-reset-failed]', { sessionId, groupJid: normalizedGroupJid, error: error?.message || String(error) });
-            return false;
-        }
-    })();
-    groupSenderKeyResetInFlight.set(cacheKey, operation);
-    try {
-        return await operation;
-    } finally {
-        if (groupSenderKeyResetInFlight.get(cacheKey) === operation) groupSenderKeyResetInFlight.delete(cacheKey);
-    }
-}
 
 function rememberOutgoingMessageId(sessionId, messageId) {
     const id = String(messageId || '').trim();
@@ -4915,7 +4865,7 @@ async function sendFastMessageWithDiagnostics(sock, jid, content, options = {}, 
     if (/@g\.us$/i.test(destination)) {
         try {
             const groupResult = await queuedSendMessageLegacy(sock, destination, content, options, 0);
-            console.info('[whatsapp-send-group-legacy-forced]', { sessionId, responseMessageId: groupResult?.key?.id || null, destinationType: 'group', reason: 'group_sender_key_preparation_required_before_send' });
+            console.info('[whatsapp-send-group-legacy-forced]', { sessionId, responseMessageId: groupResult?.key?.id || null, destinationType: 'group', reason: 'preserve_baileys_native_sender_key_state_and_serialize_group_send' });
             return groupResult;
         } catch (groupError) {
             if (shouldActivateLegacyMessagingFallback(groupError)) markSessionMessagingFallback(sessionId, `group_legacy_send_${classifyWhatsAppFailure(groupError)}`);
@@ -5112,17 +5062,6 @@ async function queuedSendMessageLegacy(sock, jid, content, options = {}, delayMs
             const attemptNumber = ++sendAttempt;
             const platformDestination = /@g\.us$/i.test(sendTargetJid) || /@newsletter$/i.test(sendTargetJid) || /@broadcast$/i.test(sendTargetJid);
             if (!platformDestination && !/@s\.whatsapp\.net$/i.test(sendTargetJid) && !normalizeNativeLidJid(sendTargetJid)) throw new Error('private_destination_jid_invalid');
-            if (sessionId && /@g\.us$/i.test(sendTargetJid)) {
-                const senderKeyPrepared = await resetGroupSenderKeyMemoryBeforeSend(sessionId, sendTargetJid);
-                if (!senderKeyPrepared) {
-                    console.warn('[group-sender-key-preparation-degraded]', {
-                        sessionId,
-                        groupJid: sendTargetJid,
-                        action: 'continue_with_baileys_native_sender_key_preparation',
-                        sendAttempt: attemptNumber
-                    });
-                }
-            }
             const echoToken = rememberOutgoingTextEcho(sessionId, sendTargetJid, outgoingContent);
             console.info('[whatsapp-send-attempt-start]', { sessionId, attempt: attemptNumber, destinationType: getWhatsAppDestinationType(sendTargetJid), isSelfChatDestination, messageType: outgoingDiagnosticType, messageText: outgoingDiagnosticText || null, messageTextLength: outgoingDiagnosticText.length });
             try {
@@ -7092,9 +7031,8 @@ async function useMongoAuthState(sessionId, expectExisting = false) {
     const normalizeSignalTransactionKey = value => {
         const raw = String(value || 'session-wide').trim() || 'session-wide';
         const separator = raw.indexOf('|');
-        if (separator > 0 && /@g\.us$/i.test(raw.slice(0, separator))) {
-            return `${raw.slice(0, separator).toLowerCase()}|${normalizeSignalTransactionJid(raw.slice(separator + 1))}`.slice(0, 240);
-        }
+        const groupJid = separator > 0 ? raw.slice(0, separator).trim() : raw;
+        if (/@g\.us$/i.test(groupJid)) return groupJid.toLowerCase().slice(0, 240);
         return normalizeSignalTransactionJid(raw).slice(0, 240) || 'session-wide';
     };
     const getSignalTransactionState = () => {
@@ -8368,7 +8306,7 @@ async function expireUnregisteredPairingSession(owner, source = 'pairing_challen
             return { removed: false, pending: true, reason: 'auth_write_queue_still_running' };
         }
         if (runtime?.sock) {
-            const socketCleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, skipAuthStoreFlushReason: 'expired_pairing_cleanup_preflushed_auth_and_signal_queues', socketCloseTimeoutMs: 5000 }).catch(() => false);
+            const socketCleaned = await cleanupSocket(sessionId, { socketCloseTimeoutMs: 5000, authStoreTimeoutMs: 20000 }).catch(() => false);
             if (!socketCleaned || runtime.sock) {
                 scheduleCleanupRetry('socket_close');
                 return { removed: false, pending: true, reason: 'socket_close_not_confirmed' };
@@ -9507,6 +9445,15 @@ app.get('/logs.txt', async (req, res) => {
                 workerActive: tfbotWorkerActive,
                 workerStopping: tfbotWorkerStopping,
                 workerHost: TFBOT_CLUSTER_INSTANCE_HOST || TFBOT_CLUSTER_INSTANCE_URL || null,
+                instanceId: TFBOT_CLUSTER_INSTANCE_ID,
+                processId: process.pid,
+                coordinatorHost: TFBOT_COORDINATOR_HOST,
+                selectedWorkerHost: tfbotWorkerSelectedHost || null,
+                selectionGeneration: tfbotWorkerSelectionGeneration || null,
+                workerStarting: tfbotWorkerStarting,
+                workerLeaseUntil: tfbotWorkerLeaseUntil ? new Date(tfbotWorkerLeaseUntil).toISOString() : null,
+                activeSocketCount: [...activeSessions.values()].filter(runtime => !!runtime?.sock && !isSocketDefinitelyClosed(runtime.sock)).length,
+                readySocketCount: [...activeSessions.values()].filter(runtime => isAuthenticatedSocketOperational(runtime, runtime?.sock) && isWhatsAppSocketReady(runtime, runtime?.sock)).length,
                 activeSessionCount: activeSessions.size,
                 authenticatedSessionCount: [...activeSessions.values()].filter(runtime => isAuthenticatedSocketOperational(runtime, runtime?.sock)).length,
                 inboundHandlersInFlight: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0),
@@ -11546,7 +11493,7 @@ async function discardFreshPairingSession(sessionId, reason = 'new_pairing_attem
             return { removed: false, pending: true, reason: 'fresh_pairing_auth_store_queue_not_quiescent' };
         }
         if (runtime?.sock) {
-            const cleaned = await cleanupSocket(sessionId, { skipAuthStoreFlush: true, skipAuthStoreFlushReason: 'fresh_pairing_cleanup_preflushed_auth_and_signal_queues', socketCloseTimeoutMs: 5000 }).catch(() => false);
+            const cleaned = await cleanupSocket(sessionId, { socketCloseTimeoutMs: 5000, authStoreTimeoutMs: 20000 }).catch(() => false);
             if (!cleaned || runtime.sock) {
                 scheduleCleanupRetry('socket_close');
                 return { removed: false, pending: true, reason: runtime.lastAuthStoreCleanupError || 'fresh_pairing_socket_cleanup_not_confirmed' };
@@ -12439,7 +12386,7 @@ app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
 app.get('/Adam_DH7', (req, res) => res.type('text/plain').send("It’s Us Bot (tfbot)"));
-app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').send('ok'));
+app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', 'native').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').send('ok'));
 
 
 const handleTFSlugRequest = async (req, res) => {
@@ -14764,6 +14711,40 @@ async function cleanupSocket(sessionId, options = {}) {
             return { monitoringAvailable: false, stateError: String(error?.message || error).slice(0, 180), activeChatPartitions: 0, pendingChatOperations: 0, activeReceiptPartitions: 0, pendingReceiptOperations: 0 };
         }
     };
+    const waitForBaileysInboundQueuesIdle = async phase => {
+        const timeoutMs = Math.min(30000, authStoreTimeoutMs);
+        const deadline = Date.now() + timeoutMs;
+        let idleSince = 0;
+        let lastLogAt = 0;
+        let queueState = getBaileysInboundState();
+        if (!queueState.monitoringAvailable) {
+            if (oldSocket) throw new Error(`baileys_inbound_queue_monitor_unavailable_${phase}`);
+            return { monitoringAvailable: false, drained: true, ...queueState };
+        }
+        while (Date.now() < deadline) {
+            queueState = getBaileysInboundState();
+            const pendingOperations = Number(queueState.pendingChatOperations || 0) + Number(queueState.pendingReceiptOperations || 0);
+            const activePartitions = Number(queueState.activeChatPartitions || 0) + Number(queueState.activeReceiptPartitions || 0);
+            if (pendingOperations === 0 && activePartitions === 0) {
+                if (!idleSince) idleSince = Date.now();
+                if (Date.now() - idleSince >= SESSION_INBOUND_IDLE_QUIET_MS) break;
+            } else {
+                idleSince = 0;
+            }
+            if (Date.now() - lastLogAt >= 5000) {
+                lastLogAt = Date.now();
+                console.info('[baileys-inbound-queue-drain-waiting]', { sessionId, phase, ...queueState, elapsedMs: timeoutMs - Math.max(0, deadline - Date.now()), timeoutMs });
+            }
+            await new Promise(resolve => setTimeout(resolve, 75));
+        }
+        queueState = getBaileysInboundState();
+        const pendingOperations = Number(queueState.pendingChatOperations || 0) + Number(queueState.pendingReceiptOperations || 0);
+        const activePartitions = Number(queueState.activeChatPartitions || 0) + Number(queueState.activeReceiptPartitions || 0);
+        const drained = pendingOperations === 0 && activePartitions === 0 && idleSince > 0 && Date.now() - idleSince >= SESSION_INBOUND_IDLE_QUIET_MS;
+        console.info('[baileys-inbound-queue-drain-result]', { sessionId, phase, ...queueState, drained, quietMs: idleSince ? Date.now() - idleSince : 0, action: drained ? 'all_baileys_private_and_group_inbound_queues_are_idle' : 'block_socket_replacement_until_baileys_inbound_queues_finish' });
+        if (!drained) throw new Error(`baileys_inbound_queues_not_quiescent_${phase}:${pendingOperations}:${activePartitions}`);
+        return { monitoringAvailable: true, drained: true, ...queueState };
+    };
     const initialSignalState = getSignalState();
     const initialBaileysInboundState = getBaileysInboundState();
     console.info('[session-socket-cleanup-started]', {
@@ -14775,7 +14756,6 @@ async function cleanupSocket(sessionId, options = {}) {
         sessionStatus: String(session?.status || 'unknown'),
         lastDisconnectCode: Number(session?.lastDisconnectCode || 0) || null,
         pairingRestartRecovery,
-        authStoreFlushSkipped: options.skipAuthStoreFlush === true,
         credentialQueuePending: credentialPersistenceQueues.has(sessionKey),
         authWriteQueuePending: authWriteQueues.has(sessionKey),
         authWriteFailures: Number(authWriteFailures.get(sessionKey)?.failures?.length || 0),
@@ -14783,129 +14763,89 @@ async function cleanupSocket(sessionId, options = {}) {
         signalTransactionOldestAgeMs: Number(initialSignalState.oldestAgeMs || 0),
         baileysInboundQueueMonitoringAvailable: initialBaileysInboundState.monitoringAvailable === true,
         baileysInboundQueueState: initialBaileysInboundState,
-        action: options.skipAuthStoreFlush === true ? 'close_transport_after_caller_owned_auth_store_preflight' : 'drain_inbound_handlers_baileys_queues_and_auth_signal_state_before_socket_replacement'
+        action: 'always_drain_inbound_handlers_baileys_queues_and_auth_signal_state_before_socket_replacement'
     });
-    if (options.skipAuthStoreFlush === true) {
-        console.warn('[session-socket-cleanup-auth-store-flush-skipped]', {
-            sessionId,
-            reason: String(options.skipAuthStoreFlushReason || 'caller_did_not_supply_reason').slice(0, 120),
-            credentialQueuePending: credentialPersistenceQueues.has(sessionKey),
-            authWriteQueuePending: authWriteQueues.has(sessionKey),
-            signalTransactionsPending: Number(initialSignalState.pendingCount || 0),
-            action: 'caller_must_confirm_credential_auth_and_signal_queues_are_quiescent_before_cleanup'
-        });
-    }
-    if (options.skipAuthStoreFlush !== true) {
-        let stage = 'initial_state';
-        try {
-            if (socketCloseEventObserved) {
-                stage = 'wait_inbound_processing_idle';
-                const inboundDrain = await waitForSessionInboundProcessingIdle(sessionId, Math.min(30000, authStoreTimeoutMs));
-                console.info('[session-inbound-processing-drain-result]', { sessionId, ...inboundDrain, socketCloseEventObserved, action: inboundDrain.drained ? 'application_inbound_handlers_commands_dispatch_and_quoted_persistence_are_idle' : 'block_socket_replacement_until_inbound_work_finishes' });
-                if (!inboundDrain.drained) throw new Error(`inbound_processing_not_quiescent_before_socket_replacement:${inboundDrain.activeUpserts || 0}:${inboundDrain.activeCommands || 0}:${inboundDrain.pendingCommands || 0}:${inboundDrain.dispatchPending || 0}:${inboundDrain.quotedPersistencePending || 0}`);
-                const inboundQueueDeadline = Date.now() + Math.min(30000, authStoreTimeoutMs);
-                let inboundQueueIdleSince = 0;
-                let inboundQueueLastLogAt = 0;
-                let inboundQueueState = getBaileysInboundState();
-                if (inboundQueueState.monitoringAvailable) {
-                    while (Date.now() < inboundQueueDeadline) {
-                        inboundQueueState = getBaileysInboundState();
-                        const pendingOperations = Number(inboundQueueState.pendingChatOperations || 0) + Number(inboundQueueState.pendingReceiptOperations || 0);
-                        const activePartitions = Number(inboundQueueState.activeChatPartitions || 0) + Number(inboundQueueState.activeReceiptPartitions || 0);
-                        if (pendingOperations === 0 && activePartitions === 0) {
-                            if (!inboundQueueIdleSince) inboundQueueIdleSince = Date.now();
-                            if (Date.now() - inboundQueueIdleSince >= SESSION_INBOUND_IDLE_QUIET_MS) break;
-                        } else {
-                            inboundQueueIdleSince = 0;
-                        }
-                        if (Date.now() - inboundQueueLastLogAt >= 5000) {
-                            inboundQueueLastLogAt = Date.now();
-                            console.info('[baileys-inbound-queue-drain-waiting]', { sessionId, ...inboundQueueState, elapsedMs: Date.now() - (inboundQueueDeadline - Math.min(30000, authStoreTimeoutMs)), timeoutMs: Math.min(30000, authStoreTimeoutMs) });
-                        }
-                        await new Promise(resolve => setTimeout(resolve, 75));
-                    }
-                    inboundQueueState = getBaileysInboundState();
-                    const pendingOperations = Number(inboundQueueState.pendingChatOperations || 0) + Number(inboundQueueState.pendingReceiptOperations || 0);
-                    const activePartitions = Number(inboundQueueState.activeChatPartitions || 0) + Number(inboundQueueState.activeReceiptPartitions || 0);
-                    const drained = pendingOperations === 0 && activePartitions === 0 && inboundQueueIdleSince > 0 && Date.now() - inboundQueueIdleSince >= SESSION_INBOUND_IDLE_QUIET_MS;
-                    console.info('[baileys-inbound-queue-drain-result]', { sessionId, ...inboundQueueState, drained, quietMs: inboundQueueIdleSince ? Date.now() - inboundQueueIdleSince : 0, action: drained ? 'all_baileys_private_and_group_inbound_queues_are_idle_before_auth_snapshot' : 'block_socket_replacement_until_baileys_inbound_queues_finish' });
-                    if (!drained) throw new Error(`baileys_inbound_queues_not_quiescent:${pendingOperations}:${activePartitions}`);
-                } else {
-                    console.warn('[baileys-inbound-queue-monitor-unavailable]', { sessionId, ...inboundQueueState, action: 'continue_only_after_application_upsert_and_signal_transaction_queues_are_idle' });
-                }
-            }
-            if (!socketIsLive) {
-                stage = 'no_live_socket_skip_credential_snapshot';
-                clearSessionOpenReadinessRetry(sessionId);
-                if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
-                const hasQueuedWork = credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0 || !!getSignalState().pendingCount;
-                if (!hasQueuedWork) {
-                    if (oldSocket && isSocketDefinitelyClosed(oldSocket)) {
-                        try { oldSocket.ev.removeAllListeners(); }
-                        catch (error) { console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: true }); }
-                    }
-                    if (session?.sock === oldSocket) session.sock = null;
-                    if (session) delete session.lastAuthStoreCleanupError;
-                    console.info('[signal-auth-store-no-live-socket-skip-snapshot]', { sessionId, runtimePresent: !!session, authStatePresent: !!authState, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_confirmed_closed_socket_and_empty_auth_signal_queues' });
-                    return true;
-                }
-                stage = 'wait_existing_credential_persistence';
-                const credentialsPersisted = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
-                if (!credentialsPersisted) throw new Error('credential_persistence_not_quiescent_without_live_socket');
-                stage = 'flush_existing_auth_writes';
-                await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
-                stage = 'wait_existing_signal_transactions';
-                if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
-                const signalState = getSignalState();
-                if (Number(signalState.pendingCount || 0) > 0 || credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0) throw new Error('auth_store_not_quiescent_without_live_socket');
+
+    let stage = 'initial_state';
+    try {
+        stage = 'wait_inbound_processing_idle';
+        const inboundDrain = await waitForSessionInboundProcessingIdle(sessionId, Math.min(30000, authStoreTimeoutMs));
+        console.info('[session-inbound-processing-drain-result]', { sessionId, ...inboundDrain, socketCloseEventObserved, action: inboundDrain.drained ? 'application_inbound_handlers_commands_dispatch_and_quoted_persistence_are_idle' : 'block_socket_replacement_until_inbound_work_finishes' });
+        if (!inboundDrain.drained) throw new Error(`inbound_processing_not_quiescent_before_socket_replacement:${inboundDrain.activeUpserts || 0}:${inboundDrain.activeCommands || 0}:${inboundDrain.pendingCommands || 0}:${inboundDrain.dispatchPending || 0}:${inboundDrain.quotedPersistencePending || 0}`);
+        const inboundQueueState = await waitForBaileysInboundQueuesIdle('before_socket_close');
+        if (!inboundQueueState.monitoringAvailable) console.info('[baileys-inbound-queue-drain-not-required]', { sessionId, socketPresent: false, action: 'no_previous_socket_exists_and_application_and_signal_queues_are_checked_before_new_socket_creation' });
+        if (!socketIsLive) {
+            stage = 'no_live_socket_skip_credential_snapshot';
+            clearSessionOpenReadinessRetry(sessionId);
+            if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
+            const hasQueuedWork = credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0 || !!getSignalState().pendingCount;
+            if (!hasQueuedWork) {
                 if (oldSocket && isSocketDefinitelyClosed(oldSocket)) {
                     try { oldSocket.ev.removeAllListeners(); }
                     catch (error) { console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: true }); }
                 }
                 if (session?.sock === oldSocket) session.sock = null;
                 if (session) delete session.lastAuthStoreCleanupError;
-                console.info('[signal-auth-store-no-live-socket-drained]', { sessionId, credentialQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_closed_socket_and_all_auth_signal_writes_are_drained' });
+                console.info('[signal-auth-store-no-live-socket-skip-snapshot]', { sessionId, runtimePresent: !!session, authStatePresent: !!authState, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_confirmed_closed_socket_and_empty_auth_signal_queues' });
                 return true;
             }
-            const signalQuietMs = Math.max(500, authStoreQuietMs);
-            stage = 'wait_signal_transactions_before_snapshot';
-            if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
-            stage = 'wait_credential_persistence_before_snapshot';
-            const credentialsPersistedBeforeSnapshot = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
-            if (!credentialsPersistedBeforeSnapshot) throw new Error('credential_persistence_not_quiescent_before_socket_replacement');
-            if (typeof session?.persistCredentials === 'function') {
-                stage = 'persist_live_socket_credentials_snapshot';
-                const saved = await promiseWithTimeout(session.persistCredentials(), credentialPersistenceTimeoutMs, 'credential_snapshot_persistence_timeout');
-                if (saved !== true) throw new Error('credential_snapshot_persistence_not_confirmed');
-            }
-            stage = 'wait_credential_persistence_after_snapshot';
+            stage = 'wait_existing_credential_persistence';
             const credentialsPersisted = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
-            if (!credentialsPersisted) throw new Error('credential_persistence_not_quiescent_after_snapshot');
-            stage = 'flush_live_socket_auth_writes';
+            if (!credentialsPersisted) throw new Error('credential_persistence_not_quiescent_without_live_socket');
+            stage = 'flush_existing_auth_writes';
             await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
-            stage = 'wait_signal_transactions_after_snapshot';
-            if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
-            stage = 'verify_auth_store_quiescence';
-            await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, signalQuietMs);
-            const writeFailure = authWriteFailures.get(sessionKey);
-            if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure:${writeFailure.message || 'unknown'}`);
+            stage = 'wait_existing_signal_transactions';
+            if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
             const signalState = getSignalState();
+            if (Number(signalState.pendingCount || 0) > 0 || credentialPersistenceQueues.has(sessionKey) || authWriteQueues.has(sessionKey) || (authWriteFailures.get(sessionKey)?.failures?.length || 0) > 0) throw new Error('auth_store_not_quiescent_without_live_socket');
+            if (oldSocket && isSocketDefinitelyClosed(oldSocket)) {
+                try { oldSocket.ev.removeAllListeners(); }
+                catch (error) { console.warn('[session-socket-listener-cleanup-failed]', { sessionId, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), socketDefinitelyClosed: true }); }
+            }
+            if (session?.sock === oldSocket) session.sock = null;
             if (session) delete session.lastAuthStoreCleanupError;
-            console.info('[signal-auth-store-quiescent-before-reconnect]', { sessionId, recoveryMode: pairingRestartRecovery, quietMs: signalQuietMs, timeoutMs: authStoreTimeoutMs, credentialPersistenceQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authWriteQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, signalTransactionOldestAgeMs: signalState.oldestAgeMs || 0, credentialSnapshotPersisted: typeof session?.persistCredentials === 'function', socketStillOpenDuringFlush: socketIsLive && !isSocketDefinitelyClosed(oldSocket), closeEventObserved: socketCloseEventObserved });
-        } catch (error) {
-            if (session) session.lastAuthStoreCleanupError = String(error?.message || error).slice(0, 220);
-            const signalState = getSignalState();
-            console.error('[signal-auth-store-flush-before-reconnect-failed]', { sessionId, stage, error: error?.message || String(error), errorName: error?.name || 'Error', stack: String(error?.stack || '').slice(0, 2400), credentialQueuePending: credentialPersistenceQueues.has(sessionKey), authQueuePending: authWriteQueues.has(sessionKey), authWriteFailure: authWriteFailures.get(sessionKey)?.message || null, signalTransactionsPending: signalState.pendingCount || 0, signalTransactionOldestAgeMs: signalState.oldestAgeMs || 0, socketKeptOpen: socketIsLive && !isSocketDefinitelyClosed(oldSocket), action: 'retain_existing_auth_documents_and_retry_without_forcing_a_stale_credentials_snapshot' });
-            return false;
+            console.info('[signal-auth-store-no-live-socket-drained]', { sessionId, credentialQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, listenerCleanupCompleted: !!oldSocket, action: 'reuse_persisted_credentials_only_after_closed_socket_and_all_auth_signal_writes_are_drained' });
+            return true;
         }
+        const signalQuietMs = Math.max(500, authStoreQuietMs);
+        stage = 'wait_signal_transactions_before_snapshot';
+        if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
+        stage = 'wait_credential_persistence_before_snapshot';
+        const credentialsPersistedBeforeSnapshot = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
+        if (!credentialsPersistedBeforeSnapshot) throw new Error('credential_persistence_not_quiescent_before_socket_replacement');
+        if (typeof session?.persistCredentials === 'function') {
+            stage = 'persist_live_socket_credentials_snapshot';
+            const saved = await promiseWithTimeout(session.persistCredentials(), credentialPersistenceTimeoutMs, 'credential_snapshot_persistence_timeout');
+            if (saved !== true) throw new Error('credential_snapshot_persistence_not_confirmed');
+        }
+        stage = 'wait_credential_persistence_after_snapshot';
+        const credentialsPersisted = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
+        if (!credentialsPersisted) throw new Error('credential_persistence_not_quiescent_after_snapshot');
+        stage = 'flush_live_socket_auth_writes';
+        await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
+        stage = 'wait_signal_transactions_after_snapshot';
+        if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, signalQuietMs);
+        stage = 'verify_auth_store_quiescence';
+        await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, signalQuietMs);
+        const writeFailure = authWriteFailures.get(sessionKey);
+        if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure:${writeFailure.message || 'unknown'}`);
+        const signalState = getSignalState();
+        if (session) delete session.lastAuthStoreCleanupError;
+        console.info('[signal-auth-store-quiescent-before-reconnect]', { sessionId, recoveryMode: pairingRestartRecovery, quietMs: signalQuietMs, timeoutMs: authStoreTimeoutMs, credentialPersistenceQueueEmpty: !credentialPersistenceQueues.has(sessionKey), authWriteQueueEmpty: !authWriteQueues.has(sessionKey), signalTransactionsPending: signalState.pendingCount || 0, signalTransactionOldestAgeMs: signalState.oldestAgeMs || 0, credentialSnapshotPersisted: typeof session?.persistCredentials === 'function', socketStillOpenDuringFlush: socketIsLive && !isSocketDefinitelyClosed(oldSocket), closeEventObserved: socketCloseEventObserved });
+    } catch (error) {
+        if (session) session.lastAuthStoreCleanupError = String(error?.message || error).slice(0, 220);
+        const signalState = getSignalState();
+        console.error('[signal-auth-store-flush-before-reconnect-failed]', { sessionId, stage, error: error?.message || String(error), errorName: error?.name || 'Error', stack: String(error?.stack || '').slice(0, 2400), credentialQueuePending: credentialPersistenceQueues.has(sessionKey), authQueuePending: authWriteQueues.has(sessionKey), authWriteFailure: authWriteFailures.get(sessionKey)?.message || null, signalTransactionsPending: signalState.pendingCount || 0, signalTransactionOldestAgeMs: signalState.oldestAgeMs || 0, socketKeptOpen: socketIsLive && !isSocketDefinitelyClosed(oldSocket), action: 'retain_existing_auth_documents_and_retry_without_forcing_a_stale_credentials_snapshot' });
+        return false;
     }
+
     clearSessionOpenReadinessRetry(sessionId);
     if (!oldSocket) {
         if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
         return true;
     }
     const ws = oldSocket.ws;
-    console.info('[session-socket-close-requested]', { sessionId, websocketPresent: !!ws, readyState: ws?.readyState ?? ws?._socket?.readyState ?? null, closeTimeoutMs: socketCloseTimeoutMs, authStoreFlushed: options.skipAuthStoreFlush !== true, action: 'close_old_transport_without_removing_listeners_until_close_is_confirmed' });
+    console.info('[session-socket-close-requested]', { sessionId, websocketPresent: !!ws, readyState: ws?.readyState ?? ws?._socket?.readyState ?? null, closeTimeoutMs: socketCloseTimeoutMs, authStoreFlushed: true, action: 'close_old_transport_without_removing_listeners_until_close_is_confirmed' });
     if (ws) {
         const isTransportClosed = () => isSocketDefinitelyClosed(oldSocket);
         if (!isTransportClosed()) {
@@ -14939,12 +14879,12 @@ async function cleanupSocket(sessionId, options = {}) {
                 if (isTransportClosed()) finish(true);
             });
             if (!closeConfirmed) {
-                console.error('[whatsapp-socket-close-unconfirmed-before-reconnect]', { sessionId, readyState: ws.readyState ?? ws._socket?.readyState ?? null, closeConfirmed, authStoreWasFlushed: options.skipAuthStoreFlush !== true, listenerCountPreserved: Number(oldSocket.ev?.listenerCount?.('messages.upsert') || 0), action: 'retain_old_socket_reference_listeners_and_runtime_lock_block_new_socket' });
+                console.error('[whatsapp-socket-close-unconfirmed-before-reconnect]', { sessionId, readyState: ws.readyState ?? ws._socket?.readyState ?? null, closeConfirmed, authStoreWasFlushed: true, listenerCountPreserved: Number(oldSocket.ev?.listenerCount?.('messages.upsert') || 0), action: 'retain_old_socket_reference_listeners_and_runtime_lock_block_new_socket' });
                 return false;
             }
         }
     } else if (!isSocketDefinitelyClosed(oldSocket)) {
-        console.error('[whatsapp-socket-transport-unavailable-before-reconnect]', { sessionId, authStoreWasFlushed: options.skipAuthStoreFlush !== true, action: 'retain_old_socket_reference_and_runtime_lock_block_new_socket' });
+        console.error('[whatsapp-socket-transport-unavailable-before-reconnect]', { sessionId, authStoreWasFlushed: true, action: 'retain_old_socket_reference_and_runtime_lock_block_new_socket' });
         return false;
     }
     try {
@@ -14955,21 +14895,36 @@ async function cleanupSocket(sessionId, options = {}) {
     if (typeof authState?.setAuthSocket === 'function') authState.setAuthSocket(null);
     if (session?.sock === oldSocket) session.sock = null;
     console.info('[session-socket-close-confirmed]', { sessionId, readyState: ws?.readyState ?? ws?._socket?.readyState ?? null, listenerCleanupCompleted: true, authSocketDetached: typeof authState?.setAuthSocket === 'function', runtimeSocketDetached: session?.sock !== oldSocket, action: 'old_socket_closed_and_detached_before_replacement' });
-    if (options.skipAuthStoreFlush !== true) {
-        try {
-            const credentialsPersistedAfterClose = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
-            if (!credentialsPersistedAfterClose) throw new Error('credential_persistence_not_quiescent_after_socket_close');
-            await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
-            if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
-            await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
-            const writeFailure = authWriteFailures.get(sessionKey);
-            if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure_after_close:${writeFailure.message || 'unknown'}`);
-        } catch (error) {
-            if (session) session.lastAuthStoreCleanupError = String(error?.message || error).slice(0, 220);
-            console.error('[signal-auth-store-post-close-verification-failed]', { sessionId, error: error?.message || String(error), errorName: error?.name || 'Error', stack: String(error?.stack || '').slice(0, 1800), recoveryMode: pairingRestartRecovery, action: 'preserve_auth_documents_and_block_replacement_until_store_recovery' });
-            return false;
+
+    try {
+        stage = 'wait_application_inbound_processing_after_socket_close';
+        const finalInboundDrain = await waitForSessionInboundProcessingIdle(sessionId, Math.min(30000, authStoreTimeoutMs));
+        console.info('[session-inbound-processing-post-close-drain-result]', { sessionId, ...finalInboundDrain, action: finalInboundDrain.drained ? 'all_handlers_commands_dispatch_and_quoted_writes_settled_after_transport_close' : 'block_socket_replacement_until_post_close_inbound_work_finishes' });
+        if (!finalInboundDrain.drained) throw new Error(`inbound_processing_not_quiescent_after_socket_close:${finalInboundDrain.activeUpserts || 0}:${finalInboundDrain.activeCommands || 0}:${finalInboundDrain.pendingCommands || 0}:${finalInboundDrain.dispatchPending || 0}:${finalInboundDrain.quotedPersistencePending || 0}`);
+        stage = 'wait_baileys_inbound_queues_after_socket_close';
+        await waitForBaileysInboundQueuesIdle('after_socket_close');
+        stage = 'persist_final_credentials_after_socket_close';
+        if (typeof session?.persistCredentials === 'function') {
+            const finalSnapshotSaved = await promiseWithTimeout(session.persistCredentials(), credentialPersistenceTimeoutMs, 'final_credential_snapshot_after_socket_close_timeout');
+            if (finalSnapshotSaved !== true) throw new Error('final_credential_snapshot_after_socket_close_not_confirmed');
         }
+        stage = 'wait_credential_persistence_after_socket_close';
+        const credentialsPersistedAfterClose = await waitForCredentialPersistence(sessionId, credentialPersistenceTimeoutMs);
+        if (!credentialsPersistedAfterClose) throw new Error('credential_persistence_not_quiescent_after_socket_close');
+        stage = 'flush_auth_writes_after_socket_close';
+        await flushAuthWritesForSession(sessionId, authStoreTimeoutMs);
+        stage = 'wait_signal_transactions_after_socket_close';
+        if (typeof authState?.waitForSignalTransactions === 'function') await authState.waitForSignalTransactions(authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
+        stage = 'verify_auth_store_after_socket_close';
+        await waitForAuthStoreQuiescence(sessionId, authStoreTimeoutMs, Math.max(500, Math.min(1200, authStoreQuietMs)));
+        const writeFailure = authWriteFailures.get(sessionKey);
+        if ((writeFailure?.failures?.length || 0) > 0) throw new Error(`signal_auth_store_unresolved_write_failure_after_close:${writeFailure.message || 'unknown'}`);
+    } catch (error) {
+        if (session) session.lastAuthStoreCleanupError = String(error?.message || error).slice(0, 220);
+        console.error('[signal-auth-store-post-close-verification-failed]', { sessionId, error: error?.message || String(error), errorName: error?.name || 'Error', stack: String(error?.stack || '').slice(0, 1800), recoveryMode: pairingRestartRecovery, action: 'preserve_auth_documents_and_block_replacement_until_post_close_inbound_queues_credentials_and_signal_store_are_quiescent' });
+        return false;
     }
+
     return true;
 }
 
@@ -15127,7 +15082,16 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
             authStoreQuietMs: 1200,
             socketCloseTimeoutMs: 5000
         };
-        const previousSocketCleanupReady = await runStartStage('previous_socket_cleanup', () => cleanupSocket(sessionId, previousSocketCleanupOptions), 65000);
+        startupStage = 'previous_socket_cleanup';
+        const cleanupRuntime = activeSessions.get(sessionId);
+        if (cleanupRuntime) {
+            cleanupRuntime.startupStage = startupStage;
+            cleanupRuntime.startupStageAt = Date.now();
+        }
+        const previousSocketCleanupStartedAt = Date.now();
+        console.info('[session-start-stage]', { sessionId, stage: 'previous_socket_cleanup', state: 'started', timeoutMs: null, boundedByCleanupStages: true, codeVersion: TFBOT_CODE_VERSION });
+        const previousSocketCleanupReady = await cleanupSocket(sessionId, previousSocketCleanupOptions);
+        console.info('[session-start-stage]', { sessionId, stage: 'previous_socket_cleanup', state: 'completed', durationMs: Date.now() - previousSocketCleanupStartedAt, safe: previousSocketCleanupReady === true });
         if (previousSocketCleanupReady) {
             if (retainedAuthState) {
                 Promise.resolve().then(() => clearSessionRestoreFailure(sessionId, activeSessions.get(sessionId))).then(() => console.info('[session-reconnect-restore-marker-cleared-background]', { sessionId, socketRestartNotBlockedByMongo: true })).catch(error => console.warn('[session-reconnect-restore-marker-clear-failed]', { sessionId, error: error?.message || String(error), action: 'continue_socket_restart_without_waiting_for_restore_marker_cleanup' }));
@@ -20798,9 +20762,6 @@ setInterval(async () => {
         for (const [key, value] of groupMetadataCache.entries()) {
             if (now - Number(value?.ts || 0) > GROUP_METADATA_CACHE_TTL_MS) groupMetadataCache.delete(key);
         }
-        for (const [key, value] of groupSenderKeyResetAt.entries()) {
-            if (now - Number(value || 0) > 24 * 60 * 60 * 1000) groupSenderKeyResetAt.delete(key);
-        }
         for (const [key, value] of outgoingMessageIdCache.entries()) {
             if (now - Number(value || 0) > OUTGOING_ECHO_TTL_MS) outgoingMessageIdCache.delete(key);
         }
@@ -21092,7 +21053,6 @@ async function main() {
         pairCodeWebSocketOpenEventListener: true,
         pairCodeRequestedProactively: true,
         pairCodeTrigger: 'socket_created_beta_delay_3000ms_with_connecting_qr_event_fast_path',
-        routineGroupSenderKeyReset: GROUP_SENDER_KEY_RESET_ON_SEND,
         messageQueueLateGraceMs: MESSAGE_QUEUE_LATE_GRACE_MS,
         inboundCommandConcurrencyPerSession: INBOUND_COMMAND_MAX_CONCURRENCY_PER_SESSION,
         inboundCommandSlotReleaseMs: INBOUND_COMMAND_SLOT_RELEASE_MS,
@@ -21103,6 +21063,9 @@ async function main() {
         aiDispatchPolicy: 'ai-ia-asistan-iu-tfasistan-prefix-required-at-parser-and-handler',
         actionErrorExplanation: 'localized-static-fallback-no-ai-request',
         signalKeyCacheIsolation: 'deep-copy-on-cache-read-and-write-no-shared-mutable-session-object',
+        socketReplacementDrain: 'wait_application_and_baileys_queues_before_close_and_again_after_confirmed_close_before_final_auth_snapshot',
+        signalPrivatePeerRepairThreshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD,
+        signalPeerAutoHealFailureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS],
         routerProbePolicy: 'keep_current_active_host_and_fail_over_only_after_a_final_send_failure; order_primary_then_tfbot3_through_tfbot6',
         companionDeviceMessages: 'dispatch-readable-own-device-commands-and-ignore-only-known-bot-echoes',
         pairingPendingSessionTtlMs: PAIRING_SESSION_TTL_MS,
@@ -21150,20 +21113,20 @@ async function main() {
         groupLidOutboundAddressingPatchApplied: baileysLidAwareGroupOutboundAddressingPatchStatus.applied === true,
         groupRetrySkdmPatchApplied: baileysGroupRetrySkdmPatchStatus.applied === true,
         retryBaseKeyCollisionPatchApplied: baileysRetryBaseKeyCollisionPatchStatus.applied === true,
-        groupSenderKeyResetBeforeSendEnabled: GROUP_SENDER_KEY_RESET_ON_SEND,
-        groupSenderKeyResetScope: 'all_group_messages_always_use_legacy_sender_key_preparation_transport',
-        groupSenderKeyResetEveryMessage: GROUP_SENDER_KEY_RESET_EVERY_SEND,
+        groupSenderKeyPreparation: 'baileys_native_group_scoped_serialized_state',
+        routineGroupSenderKeyReset: false,
+        groupSenderKeyResetScope: 'membership_or_verified_identity_change_only',
         privateSenderKeyResetScope: 'not_applicable_to_private_chats',
         selfChatAddressingMode: 'original_authenticated_lid_primary_with_phone_fallback',
         selfChatOriginalJidPreferred: true,
         commandReplyTransport: 'private_direct_by_default_group_legacy_sender_key_transport_always',
         commandReplyFastPath: 'private_sock.sendMessage_direct_without_per_chat_queue_or_pre_send_identity_migration',
-        commandReplyGroupTransport: 'existing_per_chat_serialized_legacy_queue_with_sender_key_reset_and_distribution',
+        commandReplyGroupTransport: 'existing_per_chat_serialized_legacy_queue_with_baileys_native_sender_key_state',
         commandReplyFallback: 'existing_per_chat_serialized_queue_with_session_ownership_signal_and_address_recovery_for_private_signal_degradation',
         ownerIdentityResolution: 'fromMe_socket_id_lid_session_scoped_pn_lid_aliases_and_verified_linked_device_envelopes',
         commandPolicy: 'owner_always_allowed_public_all_senders_private_non_owner_silent',
         commandTyping: 'composing_presence_for_full_ai_and_search_wait_for_all_chat_types_and_owner_or_public_commands',
-        commandReplyFallbackRecovery: 'legacy_queue_sender_key_reset_and_identity_resolution_until_three_successes_after_15_seconds_or_window_expiry',
+        commandReplyFallbackRecovery: 'legacy_queue_and_verified_identity_resolution_until_three_successes_after_15_seconds_or_window_expiry',
         sendHealthChecks: 'throttled_background_session_socket_and_ownership_audit_not_blocking_message_send',
         commandImageProvider: 'tfserver-ai-chat-text-generate-images-marker-bref-url',
         commandImageDelivery: 'send-confirmed-bref-url-as-normal-whatsapp-text',
