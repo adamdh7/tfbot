@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v327.3';
+const TFBOT_CLUSTER_CODE_REVISION = 'v327.4';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2488,7 +2488,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.3-coordinator-poll-admin-endpoints-signal-self-protection';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.4-legacy-coordinator-verification-browser-routing-admin-contract';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -9841,6 +9841,17 @@ function isSameOriginFrontendApiRequest(req) {
     return false;
 }
 
+function isBrowserDocumentNavigation(req) {
+    if (!['GET', 'HEAD'].includes(String(req.method || '').toUpperCase())) return false;
+    const mode = String(req.get('Sec-Fetch-Mode') || '').trim().toLowerCase();
+    const destination = String(req.get('Sec-Fetch-Dest') || '').trim().toLowerCase();
+    if (mode === 'navigate' || ['document', 'iframe', 'frame'].includes(destination)) return true;
+    if (mode || destination) return false;
+    const accept = String(req.get('Accept') || '');
+    const userAgent = String(req.get('User-Agent') || '');
+    return /text\/html/i.test(accept) && /Mozilla\//i.test(userAgent) && /(Safari|Chrome|CriOS|FxiOS|Firefox|Edg|OPR)/i.test(userAgent);
+}
+
 app.use((req, res, next) => {
     const originalSend = res.send.bind(res);
     const originalSendFile = res.sendFile.bind(res);
@@ -9914,12 +9925,12 @@ app.use((req, res, next) => {
 
 app.use(async (req, res, next) => {
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath) || requestPath === '/list2';
+    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath);
     if (!TFBOT_CLUSTER_ENABLED || req.method === 'OPTIONS' || isValidClusterHop(req) && !isAdminSessionApi) return next();
     if (requestPath === '/ok' || requestPath === TFBOT_CLUSTER_HEALTH_PATH || requestPath === TFBOT_ROUTER_OK_PATH || requestPath === TFBOT_ROUTER_RESOLVE_PATH || requestPath === TFBOT_WORKER_CONTROL_PATH || requestPath === TFBOT_WORKER_POLL_PATH || requestPath === TFBOT_WORKER_FAILURE_PATH || requestPath.startsWith('/__tfbot/router/')) return next();
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
     const proxyAuthPath = normalizeTfbotRequestPath(req.path || '/').replace(/\/+$/, '') || '/';
-    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
+    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list2' && ['GET', 'HEAD'].includes(String(req.method || '').toUpperCase()) || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
     if (!proxyPathIsPublic && !isAuthorizedAdmin(req)) {
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
         return res.status(401).type('application/json').send(JSON.stringify({ ok: false, error: 'token_required' }));
@@ -9951,12 +9962,22 @@ app.use(async (req, res, next) => {
     }
     if (requestHost !== activeHost) {
         res.setHeader('Cache-Control', 'no-store, max-age=0');
+        res.setHeader('X-TFBOT-Active-Domain', activeHost);
+        res.setHeader('X-TFBOT-Router-Generation', String(active.generation || ''));
+        if (isBrowserDocumentNavigation(req)) {
+            let destinationUrl = '';
+            try { destinationUrl = new URL(String(req.originalUrl || req.url || '/'), `${activeUrl}/`).toString(); } catch (error) {}
+            if (destinationUrl) {
+                res.setHeader('Location', destinationUrl);
+                res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+                console.info('[tfbot-domain-browser-redirect]', { fromHost: requestHost, toHost: activeHost, path: requestPath, generation: String(active.generation || '') });
+                return res.status(302).end();
+            }
+        }
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-API-Token, X-TFBOT-Cluster-Token, X-TFBOT-Expected-Host, X-TFBOT-Cluster-Hop');
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD');
         res.setHeader('Vary', 'Origin');
-        res.setHeader('X-TFBOT-Active-Domain', activeHost);
-        res.setHeader('X-TFBOT-Router-Generation', String(active.generation || ''));
         console.info('[tfbot-domain-internal-proxy]', { fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, source: active.source || 'tfbot7-memory-router' });
         const proxied = await proxyClusterRequest(req, res, { _id: activeHost, url: activeUrl, local: false }, TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
         if (proxied) return;
@@ -9991,7 +10012,7 @@ app.use(async (req, res, next) => {
 app.use((req, res, next) => {
     if (!TFBOT_CLUSTER_ENABLED || !db || req.method === 'OPTIONS' || isValidClusterHop(req) || normalizeTfbotRequestPath(req.path || '') === '/ok' || normalizeTfbotRequestPath(req.path || '') === TFBOT_CLUSTER_HEALTH_PATH || String(req.path || '') === TFBOT_WORKER_CONTROL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_POLL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_FAILURE_PATH || normalizeTfbotRequestPath(req.path || '').startsWith('/__tfbot/router/')) return next();
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/logs.txt') return next();
+    if (requestPath === '/list' || requestPath === '/list2' || requestPath === '/list/events' || requestPath === '/logs.txt') return next();
     if (/\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf)$/i.test(requestPath)) return next();
     void registerCurrentClusterInstance(false).catch(error => console.warn('[cluster-instance-page-touch-failed]', { path: requestPath, error: error?.message || String(error) }));
     clusterInFlightRequests++;
@@ -10009,7 +10030,7 @@ app.use((req, res, next) => {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     const requestPath = normalizeTfbotRequestPath(req.path || '/').replace(/\/+$/, '') || '/';
     if (requestPath === '/ok' || requestPath === TFBOT_CLUSTER_HEALTH_PATH || requestPath === TFBOT_ROUTER_OK_PATH || requestPath === TFBOT_ROUTER_RESOLVE_PATH || requestPath === TFBOT_WORKER_CONTROL_PATH || requestPath === TFBOT_WORKER_POLL_PATH || requestPath === TFBOT_WORKER_FAILURE_PATH || isValidClusterHop(req)) return next();
-    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/list/snapshot.json' || requestPath === '/logs.txt') return next();
+    if (requestPath === '/list' || requestPath === '/list2' || requestPath === '/list/events' || requestPath === '/list/snapshot.json' || requestPath === '/logs.txt') return next();
     if (requestPath === '/') {
         if (isAllowedEmbeddedHomeRequest(req)) return next();
         return sendAccessDeniedPage(req, res);
@@ -10832,7 +10853,7 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
     }
     const contentType = String(req.get('Content-Type') || '');
     if (contentType) headers['Content-Type'] = contentType;
-    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/')) || normalizeTfbotRequestPath(req.path || '/') === '/list2') headers['X-TFBOT-Admin-Forwarded'] = '1';
+    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/'))) headers['X-TFBOT-Admin-Forwarded'] = '1';
     const authorization = String(req.get('Authorization') || '');
     if (authorization) headers.Authorization = authorization;
     const controller = new AbortController();
@@ -11376,7 +11397,7 @@ async function pollTfbotCoordinatorSelection() {
                 console.warn('[tfbot-worker-coordinator-poll-rejected]', failure);
                 return false;
             }
-            if (!coordinatorReleaseId || !workerCompatibilityKey || coordinatorCompatibilityKey !== workerCompatibilityKey) {
+            if (coordinatorReleaseId && (!workerCompatibilityKey || coordinatorCompatibilityKey !== workerCompatibilityKey)) {
                 const failure = { ...pollBase, ok: false, error: 'coordinator_release_family_mismatch', coordinatorCompatibilityKey: coordinatorCompatibilityKey || null, workerCompatibilityKey: workerCompatibilityKey || null };
                 tfbotWorkerLastCoordinatorPoll = failure;
                 console.error('[tfbot-worker-coordinator-release-mismatch]', { ...failure, action: 'reject_selection_until_worker_and_coordinator_releases_are_compatible' });
@@ -11385,13 +11406,43 @@ async function pollTfbotCoordinatorSelection() {
             const selectedHost = normalizeTfbotHost(payload.activeHost || payload.host || '');
             const selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost);
             const generation = String(payload.generation || '').slice(0, 180);
-            const selectionReady = !!(selectedDomain && generation && payload.workerActive === true && String(payload.workerState || '').toLowerCase() === 'active' && payload.databasePing === true && payload.releaseCompatible === true);
-            if (!selectionReady) {
-                const failure = { ...pollBase, ok: false, error: 'coordinator_selection_not_fully_verified', workerActive: payload.workerActive === true, workerState: String(payload.workerState || 'missing'), databasePing: payload.databasePing === true, releaseCompatible: payload.releaseCompatible === true };
+            const coordinatorSelectionReady = !!(coordinatorReleaseId && workerCompatibilityKey && coordinatorCompatibilityKey === workerCompatibilityKey && selectedDomain && generation && payload.workerActive === true && String(payload.workerState || '').toLowerCase() === 'active' && payload.databasePing === true && payload.releaseCompatible === true);
+            let verifiedWorker = null;
+            let legacyCoordinatorVerified = false;
+            if (!coordinatorSelectionReady && selectedDomain && generation && workerCompatibilityKey) {
+                verifiedWorker = await probeTfbotServingDomain(selectedDomain);
+                const workerProbeMatchesSelection = !!(verifiedWorker
+                    && verifiedWorker.ok === true
+                    && verifiedWorker.reachable === true
+                    && verifiedWorker.healthVerified === true
+                    && verifiedWorker.workerActive === true
+                    && String(verifiedWorker.workerState || '').toLowerCase() === 'active'
+                    && verifiedWorker.databasePing === true
+                    && verifiedWorker.releaseCompatible === true
+                    && areTfbotReleasesCompatible(verifiedWorker.releaseId || '', TFBOT_CODE_RELEASE_ID)
+                    && normalizeTfbotHost(verifiedWorker.activeHost || '') === selectedHost
+                    && String(verifiedWorker.generation || '') === generation);
+                if (workerProbeMatchesSelection) legacyCoordinatorVerified = true;
+            }
+            if (!coordinatorSelectionReady && !legacyCoordinatorVerified) {
+                const failure = {
+                    ...pollBase,
+                    ok: false,
+                    error: 'coordinator_selection_not_fully_verified',
+                    workerActive: verifiedWorker?.workerActive === true || payload.workerActive === true,
+                    workerState: String(verifiedWorker?.workerState || payload.workerState || 'missing'),
+                    databasePing: verifiedWorker?.databasePing === true || payload.databasePing === true,
+                    releaseCompatible: verifiedWorker?.releaseCompatible === true || payload.releaseCompatible === true,
+                    workerProbeStatus: verifiedWorker?.healthStatus || null,
+                    workerProbeGeneration: String(verifiedWorker?.generation || '').slice(0, 80) || null,
+                    workerProbeActiveHost: normalizeTfbotHost(verifiedWorker?.activeHost || '') || null
+                };
                 tfbotWorkerLastCoordinatorPoll = failure;
                 console.warn('[tfbot-worker-coordinator-selection-incomplete]', failure);
                 return false;
             }
+            const selectedWorkerReleaseId = normalizeTfbotReleaseId(verifiedWorker?.releaseId || coordinatorReleaseId || '');
+            const selectionVerificationSource = legacyCoordinatorVerified ? 'legacy_coordinator_direct_worker_health' : 'coordinator_verified_selection';
             if (tfbotWorkerControlOverrideUntil > Date.now() && generation !== tfbotWorkerControlOverrideGeneration) {
                 const result = { ...pollBase, ok: true, stale: true, action: 'ignore_selection_during_local_control_override' };
                 tfbotWorkerLastCoordinatorPoll = result;
@@ -11399,14 +11450,14 @@ async function pollTfbotCoordinatorSelection() {
                 return true;
             }
             if (generation === tfbotWorkerControlOverrideGeneration) tfbotWorkerControlOverrideUntil = 0;
-            tfbotActiveDomainCache = { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, workerActive: true, workerState: 'active', databasePing: true, releaseCompatible: true, releaseId: coordinatorReleaseId, activeHost: selectedHost, source: 'tfbot7-worker-poll' };
+            tfbotActiveDomainCache = { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, workerActive: true, workerState: 'active', databasePing: true, releaseCompatible: true, releaseId: selectedWorkerReleaseId, activeHost: selectedHost, source: selectionVerificationSource };
             tfbotActiveDomainCacheAt = Date.now();
             tfbotWorkerSelectedHost = selectedHost;
             tfbotWorkerSelectionGeneration = generation;
             if (selectedHost === TFBOT_CLUSTER_INSTANCE_HOST) {
                 if (tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerState === 'active' && db && mongoClient) {
                     renewTfbotWorkerLease();
-                    tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, workerActive: true, workerState: 'active', databasePing: true };
+                    tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, workerActive: true, workerState: 'active', databasePing: true, selectionVerificationSource };
                     return true;
                 }
                 if (tfbotWorkerStopping && !tfbotWorkerDeactivationPromise) {
@@ -11430,8 +11481,8 @@ async function pollTfbotCoordinatorSelection() {
                     if (!workerReady) throw new Error('coordinator_selected_worker_activation_not_confirmed');
                     const ping = await mongoClient.db(TFBOT_DATABASE_NAME).command({ ping: 1 });
                     if (Number(ping?.ok) !== 1) throw new Error('coordinator_selected_worker_database_ping_failed');
-                    tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, activationMs: Date.now() - activationStartedAt, workerActive: true, workerState: 'active', databasePing: true };
-                    console.info('[tfbot-worker-recovered-from-coordinator-selection]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, activeSessionCount: activeSessions.size, databasePing: true, coordinatorRevision: payload.revision || null, action: 'activated_after_verified_coordinator_selection' });
+                    tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, activationMs: Date.now() - activationStartedAt, workerActive: true, workerState: 'active', databasePing: true, selectionVerificationSource };
+                    console.info('[tfbot-worker-recovered-from-coordinator-selection]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, activeSessionCount: activeSessions.size, databasePing: true, coordinatorRevision: payload.revision || null, selectionVerificationSource, action: 'activated_after_verified_coordinator_selection' });
                     return true;
                 } catch (activationError) {
                     const failure = { ...pollBase, ok: false, error: String(activationError?.message || activationError).slice(0, 220), activationMs: Date.now() - activationStartedAt, workerState: tfbotWorkerState };
@@ -11450,7 +11501,7 @@ async function pollTfbotCoordinatorSelection() {
                 tfbotWorkerLeaseTimer = null;
                 tfbotWorkerLeaseUntil = 0;
             }
-            tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, workerActive: selectedHost === TFBOT_CLUSTER_INSTANCE_HOST, selectedHost, workerState: selectedHost === TFBOT_CLUSTER_INSTANCE_HOST ? tfbotWorkerState : 'standby', databasePing: payload.databasePing === true };
+            tfbotWorkerLastCoordinatorPoll = { ...pollBase, ok: true, workerActive: selectedHost === TFBOT_CLUSTER_INSTANCE_HOST, selectedHost, workerState: selectedHost === TFBOT_CLUSTER_INSTANCE_HOST ? tfbotWorkerState : 'standby', databasePing: legacyCoordinatorVerified ? verifiedWorker.databasePing === true : payload.databasePing === true, selectionVerificationSource };
             return true;
         } catch (error) {
             const failure = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, ok: false, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 220), durationMs: Date.now() - requestStartedAt, retryAfterMs: TFBOT_WORKER_COORDINATOR_POLL_MS };
@@ -13206,10 +13257,9 @@ async function handleAdminSessionListRequest(req, res) {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
     if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
     try {
-        const listStartedAt = process.hrtime.bigint();
-        const [snapshot, deletedSessionIds] = await Promise.all([buildSessionListSnapshot(), getAdminDeletedSessionIds(false)]);
-        const activeOnly = ['1', 'true', 'yes'].includes(String(req.query?.active || '').toLowerCase());
-        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => !deletedSessionIds.has(String(item?.ID || '')) && (!activeOnly || item?.SocketAuthenticated === true && item?.Categorie === 'active'));
+        const snapshot = await buildSessionListSnapshot();
+        const deletedSessionIds = await getAdminDeletedSessionIds(true);
+        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => item?.SocketAuthenticated === true && item?.Categorie === 'active' && !deletedSessionIds.has(String(item?.ID || '')));
         const sessions = visibleSnapshot.map(item => ({
             SessionId: String(item.ID || ''),
             Name: String(item.Name || 'Inconnu'),
@@ -13217,37 +13267,25 @@ async function handleAdminSessionListRequest(req, res) {
             TempsConnexion: String(item.Alive || ''),
             Status: String(item.Sessions || 'deconnecte'),
             Format: String(item.Format || ''),
-            Mode: String(item.Mode || ''),
-            Category: String(item.Categorie || 'unknown'),
-            Authenticated: item.SocketAuthenticated === true,
-            Credentials: String(item.Credentials || 'unknown'),
-            Owner: String(item.Owner || ''),
-            RestoreError: item.RestoreError || null,
-            DisconnectCode: item.DisconnectCode ?? null,
-            NextRetryAt: item.NextRetryAt || null
+            Mode: String(item.Mode || '')
         }));
-        const snapshotReady = Array.isArray(sessionListSnapshotCache);
-        const deletedIdsReady = adminDeletedSessionIdCacheAt > 0;
-        const dataReady = snapshotReady && deletedIdsReady;
-        const body = JSON.stringify({ ok: true, count: sessions.length, sessions, dataState: dataReady ? 'ready' : 'warming', refreshPending: !!sessionListSnapshotPromise || !!adminDeletedSessionIdRefreshPromise, retryAfterMs: dataReady ? 0 : 1200, workersChecked: 1, activeOnly });
+        const body = JSON.stringify({ ok: true, count: sessions.length, sessions, dataState: 'ready', workersChecked: 1 });
         const etag = `W/\"${shortLogHash(body)}-${Buffer.byteLength(body, 'utf8')}\"`;
         res.setHeader('Cache-Control', 'private, max-age=1, stale-while-revalidate=3');
-        res.setHeader('X-TFBOT-Data-State', dataReady ? 'ready' : 'warming');
-        if (!dataReady) res.setHeader('Retry-After', '1');
         res.setHeader('ETag', etag);
         res.setHeader('Vary', 'Authorization');
-        res.setHeader('Server-Timing', `sessions;dur=${Number(process.hrtime.bigint() - listStartedAt) / 1e6}`);
-        res.setHeader('X-TFBOT-Query-Duration-Ms', String(Math.round(Number(process.hrtime.bigint() - listStartedAt) / 1e6)));
         if (String(req.get('If-None-Match') || '') === etag) return res.status(304).end();
         return res.status(200).type('application/json').send(body);
     } catch (error) {
-        console.error('[admin-sessions-list-failed]', { errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 300), path: req.path, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null });
-        return res.status(500).json({ ok: false, error: 'sessions_list_failed', retryable: true });
+        console.error('[admin-sessions-list-failed]', { error: error?.message || String(error) });
+        return res.status(500).json({ ok: false, error: 'sessions_list_failed' });
     }
 }
 
 app.get('/api/sessions', handleAdminSessionListRequest);
-app.get('/list2', handleAdminSessionListRequest);
+app.get('/list2', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }).type('text/plain').status(200).send('SUPPRESSION PUBLIQUE DÉSACTIVÉE. LES SESSIONS ET LES DONNÉES SONT PRÉSERVÉES. UTILISEZ L’ADMINISTRATION AUTHENTIFIÉE POUR TOUTE SUPPRESSION.');
+});
 
 app.delete('/api/sessions', async (req, res) => {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
