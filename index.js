@@ -8,8 +8,9 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v327.4';
+const TFBOT_CLUSTER_CODE_REVISION = 'v327.5';
 let tfbotBaileysSocketVersionCache = null;
+let tfbotBaileysSocketVersionFetchPromise = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
     const date = value instanceof Date ? value : new Date(value);
@@ -2045,6 +2046,22 @@ const {
     initAuthCreds,
     BufferJSON
 } = require('@whiskeysockets/baileys');
+async function getTfbotBaileysSocketVersion() {
+    if (Array.isArray(tfbotBaileysSocketVersionCache) && tfbotBaileysSocketVersionCache.length >= 3) return { version: tfbotBaileysSocketVersionCache, source: 'process_cache' };
+    if (tfbotBaileysSocketVersionFetchPromise) return { version: await tfbotBaileysSocketVersionFetchPromise, source: 'shared_initial_fetch' };
+    const pending = Promise.resolve().then(() => fetchLatestBaileysVersion()).then(result => {
+        const version = Array.isArray(result?.version) ? result.version : null;
+        if (!version || version.length < 3) throw new Error('baileys_socket_version_unavailable');
+        tfbotBaileysSocketVersionCache = version;
+        return version;
+    });
+    tfbotBaileysSocketVersionFetchPromise = pending;
+    try {
+        return { version: await pending, source: 'network_fetch' };
+    } finally {
+        if (tfbotBaileysSocketVersionFetchPromise === pending) tfbotBaileysSocketVersionFetchPromise = null;
+    }
+}
 function getTfbotInstalledPackageVersion(packageName) {
     try {
         let directory = path.dirname(require.resolve(packageName));
@@ -2488,7 +2505,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.4-legacy-coordinator-verification-browser-routing-admin-contract';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.5-cluster-token-standby-signal-queue-monitor-json-list2-fast-pairing';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2580,8 +2597,8 @@ const TFBOT_PAIRING_PROXY_TIMEOUT_MS = Math.max(30000, Math.min(70000, Number(pr
 const TFBOT_ROUTER_PROBE_TIMEOUT_MS = 4500;
 const TFBOT_ROUTER_COORDINATOR_TIMEOUT_MS = 5000;
 const TFBOT_CLUSTER_INSTANCE_ID = String(process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || `process-${process.pid}`).slice(0, 180);
+const TFBOT_CLUSTER_TOKEN_MISSING = !!(TFBOT_CLUSTER_INSTANCE_HOST && !TFBOT_CLUSTER_TOKEN);
 const TFBOT_CLUSTER_ENABLED = !!(TFBOT_CLUSTER_TOKEN && TFBOT_CLUSTER_INSTANCE_URL);
-if (TFBOT_CLUSTER_INSTANCE_HOST && !TFBOT_CLUSTER_TOKEN) throw new Error('TFBOT_CLUSTER_TOKEN is required for the TFBot Render cluster');
 let clusterInFlightRequests = 0;
 let clusterRegistrationAt = 0;
 let clusterRegistrationPromise = null;
@@ -3094,13 +3111,34 @@ function beginSessionInboundUpsert(sessionId) {
 
 async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_WORKER_COMMAND_DRAIN_TIMEOUT_MS) {
     const id = String(sessionId || '').trim();
-    if (!id) return { drained: true, activeUpserts: 0, activeCommands: 0, pendingCommands: 0, dispatchPending: 0, quotedPersistencePending: 0, elapsedMs: 0 };
+    if (!id) return { drained: true, activeUpserts: 0, activeCommands: 0, pendingCommands: 0, dispatchPending: 0, quotedPersistencePending: 0, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, elapsedMs: 0 };
     const prefix = `quoted:${id}:`;
     const startedAt = Date.now();
     const deadline = startedAt + Math.max(1000, Number(timeoutMs) || TFBOT_WORKER_COMMAND_DRAIN_TIMEOUT_MS);
     let idleSince = 0;
     let lastLogAt = 0;
     let lastState = null;
+    const readBaileysInboundState = () => {
+        const runtime = activeSessions.get(id);
+        const socketPresent = !!runtime?.sock;
+        const getter = runtime?.authState?.getBaileysInboundQueueState;
+        if (!socketPresent) return { baileysMonitorRequired: false, baileysMonitorAvailable: typeof getter === 'function', activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: null };
+        if (typeof getter !== 'function') return { baileysMonitorRequired: true, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: 'baileys_inbound_queue_monitor_unavailable' };
+        try {
+            const state = getter.call(runtime.authState) || {};
+            return {
+                baileysMonitorRequired: true,
+                baileysMonitorAvailable: true,
+                activeBaileysChatPartitions: Number(state.activeChatPartitions || 0),
+                pendingBaileysChatOperations: Number(state.pendingChatOperations || 0),
+                activeBaileysReceiptPartitions: Number(state.activeReceiptPartitions || 0),
+                pendingBaileysReceiptOperations: Number(state.pendingReceiptOperations || 0),
+                baileysMonitorError: null
+            };
+        } catch (error) {
+            return { baileysMonitorRequired: true, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: String(error?.message || error).slice(0, 180) };
+        }
+    };
     while (Date.now() < deadline) {
         const upsertState = sessionInboundUpsertActivity.get(id);
         const activeUpserts = Number(upsertState?.active || 0);
@@ -3111,8 +3149,12 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
         const readyCommands = Number(queue?.ready?.length || 0);
         const dispatchPending = Number(inboundMessagePreDispatchCounts.get(id) || 0);
         const quotedPersistencePending = [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0);
-        const idle = activeUpserts === 0 && activeCommands === 0 && pendingCommands === 0 && readyCommands === 0 && dispatchPending === 0 && quotedPersistencePending === 0;
-        lastState = { activeUpserts, activeCommands, activeCommandSlots, pendingCommands, readyCommands, dispatchPending, quotedPersistencePending };
+        const baileysState = readBaileysInboundState();
+        const pendingBaileysOperations = baileysState.pendingBaileysChatOperations + baileysState.pendingBaileysReceiptOperations;
+        const activeBaileysPartitions = baileysState.activeBaileysChatPartitions + baileysState.activeBaileysReceiptPartitions;
+        const baileysQueuesIdle = !baileysState.baileysMonitorRequired || (baileysState.baileysMonitorAvailable && pendingBaileysOperations === 0 && activeBaileysPartitions === 0);
+        const idle = activeUpserts === 0 && activeCommands === 0 && pendingCommands === 0 && readyCommands === 0 && dispatchPending === 0 && quotedPersistencePending === 0 && baileysQueuesIdle;
+        lastState = { activeUpserts, activeCommands, activeCommandSlots, pendingCommands, readyCommands, dispatchPending, quotedPersistencePending, ...baileysState };
         if (idle) {
             if (!idleSince) idleSince = Date.now();
             if (Date.now() - idleSince >= SESSION_INBOUND_IDLE_QUIET_MS) return { drained: true, ...lastState, quietMs: Date.now() - idleSince, elapsedMs: Date.now() - startedAt };
@@ -3127,6 +3169,7 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
     }
     const upsertState = sessionInboundUpsertActivity.get(id);
     const queue = inboundCommandQueues.get(id);
+    const baileysState = readBaileysInboundState();
     const finalState = {
         activeUpserts: Number(upsertState?.active || 0),
         activeCommands: Number(queue?.inFlight ?? queue?.active ?? 0),
@@ -3134,7 +3177,8 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
         pendingCommands: Number(queue?.pending || 0),
         readyCommands: Number(queue?.ready?.length || 0),
         dispatchPending: Number(inboundMessagePreDispatchCounts.get(id) || 0),
-        quotedPersistencePending: [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0)
+        quotedPersistencePending: [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0),
+        ...baileysState
     };
     return { drained: false, ...finalState, elapsedMs: Date.now() - startedAt, quietWindowMs: SESSION_INBOUND_IDLE_QUIET_MS };
 }
@@ -6396,7 +6440,11 @@ function createDurableSignalKeyStore(store, logger = null) {
         while (cache.size > cacheMaxEntries) cache.delete(cache.keys().next().value);
     };
     const cacheDelete = (type, id) => cache.delete(cacheKey(type, id));
+    const getTfbotInboundQueueState = typeof store?.getTfbotInboundQueueState === 'function'
+        ? () => store.getTfbotInboundQueueState()
+        : null;
     return {
+        ...(getTfbotInboundQueueState ? { getTfbotInboundQueueState } : {}),
         get: async (type, ids) => runExclusive(async () => {
             const result = {};
             const missing = [];
@@ -11208,6 +11256,7 @@ async function activateTfbotWorker() {
             tfbotWorkerActive = true;
             tfbotWorkerStarting = true;
             tfbotWorkerState = 'restoring';
+            void getTfbotBaileysSocketVersion().then(result => console.info('[baileys-version-cache-warmed]', { version: result.version.join('.'), source: result.source, action: 'reuse_one_process_version_fetch_for_all_pairing_and_session_starts' })).catch(error => console.warn('[baileys-version-cache-warmup-failed]', { error: String(error?.message || error).slice(0, 180), action: 'retry_version_fetch_when_a_session_starts' }));
             await inspectAdamLogo();
             tfbotWorkerLastRestoreSummary = await loadExistingSessions();
             if (tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST) {
@@ -12754,8 +12803,8 @@ const tfbotBaileysMediaCacheStore = {
 app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap.xml')));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
-app.get('/Adam_DH7', (req, res) => res.type('text/plain').send("It’s Us Bot (tfbot)"));
-app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', 'native').set('X-TFBOT-Baileys-Event-Listener-Inspection', baileysEventBufferListenerInspectionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Offline-Ingestion', baileysOfflineIngestionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').send('ok'));
+app.get('/Adam_DH7', (req, res) => res.status(200).json({ ok: true, name: 'Bot (tfbot)' }));
+app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', 'native').set('X-TFBOT-Baileys-Event-Listener-Inspection', baileysEventBufferListenerInspectionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Offline-Ingestion', baileysOfflineIngestionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').status(200).json({ ok: true, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, clusterTokenConfigured: !!TFBOT_CLUSTER_TOKEN, clusterEnabled: TFBOT_CLUSTER_ENABLED, activeSessions: activeSessions.size, activeInboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size }));
 
 
 const handleTFSlugRequest = async (req, res) => {
@@ -13284,7 +13333,7 @@ async function handleAdminSessionListRequest(req, res) {
 
 app.get('/api/sessions', handleAdminSessionListRequest);
 app.get('/list2', (req, res) => {
-    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }).type('text/plain').status(200).send('SUPPRESSION PUBLIQUE DÉSACTIVÉE. LES SESSIONS ET LES DONNÉES SONT PRÉSERVÉES. UTILISEZ L’ADMINISTRATION AUTHENTIFIÉE POUR TOUTE SUPPRESSION.');
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }).status(200).json({ ok: true, disabled: true, action: 'none', message: 'Efase tout sesyon yo pa disponib sou wout piblik sa a. Itilize administrasyon ki mande otorizasyon.' });
 });
 
 app.delete('/api/sessions', async (req, res) => {
@@ -15572,14 +15621,14 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
             version = tfbotBaileysSocketVersionCache;
             console.info('[baileys-version-reused-after-515]', { sessionId, version: version.join('.'), source: 'same-process-initial-socket', networkFetchSkipped: true });
         } else {
-            const versionResult = await runStartStage('baileys_version_fetch', () => fetchLatestBaileysVersion(), 20000);
+            const versionResult = await runStartStage('baileys_version_fetch', () => getTfbotBaileysSocketVersion(), 20000);
             version = Array.isArray(versionResult?.version) ? versionResult.version : null;
             if (version) tfbotBaileysSocketVersionCache = version;
         }
         if (!Array.isArray(version) || version.length < 3) throw new Error('baileys_socket_version_unavailable');
         await runStartStage('session_runtime_ownership_check', () => assertSessionRuntimeOwnership(sessionId, { allowAccountBootstrap: true }), 15000);
 
-        let globalLang = 'en';
+        let globalLang = 'ht';
         let initialOwnerDoc = null;
         try {
             const ownerColInitial = db.collection('session_owners');
@@ -21453,6 +21502,7 @@ async function main() {
         clusterEnabled: TFBOT_CLUSTER_ENABLED,
         clusterCodeReleaseId: TFBOT_CODE_RELEASE_ID,
         clusterTokenConfigured: !!TFBOT_CLUSTER_TOKEN,
+        clusterTokenMissing: TFBOT_CLUSTER_TOKEN_MISSING,
         clusterPrivateNetwork: TFBOT_CLUSTER_PRIVATE_NETWORK,
         clusterInstanceHost: TFBOT_CLUSTER_INSTANCE_HOST || null,
         clusterInstanceUrl: TFBOT_CLUSTER_INSTANCE_URL || null,
@@ -21612,8 +21662,16 @@ async function main() {
         senderKeyIdentityInvalidation: true,
         signalAuthWriteFlush: true
     });
+    if (TFBOT_CLUSTER_TOKEN_MISSING) {
+        tfbotWorkerActive = false;
+        tfbotWorkerStarting = false;
+        tfbotWorkerStopping = false;
+        tfbotWorkerState = TFBOT_CLUSTER_COORDINATOR_ONLY ? 'coordinator' : 'standby';
+        httpServer = app.listen(PORT, () => console.log(`[server] listening on ${PORT}; ${TFBOT_CODE_VERSION}; ${TFBOT_LOG_TIME_ZONE}`));
+        console.error('[tfbot-cluster-configuration-incomplete]', { host: TFBOT_CLUSTER_INSTANCE_HOST || null, coordinatorOnly: TFBOT_CLUSTER_COORDINATOR_ONLY, clusterTokenConfigured: false, mongodbConnected: false, whatsappRuntime: false, sessionRestore: false, action: 'set_same_TFBOT_CLUSTER_TOKEN_on_all_tfbot_render_services' });
+        return;
+    }
     if (TFBOT_CLUSTER_ENABLED) {
-        if (!TFBOT_CLUSTER_TOKEN) console.error('[tfbot-cluster-token-missing]', { host: TFBOT_CLUSTER_INSTANCE_HOST || null, action: 'keep_cluster_node_in_standby_without_mongodb_or_session_restore' });
         if (TFBOT_CLUSTER_COORDINATOR_ONLY) {
             tfbotWorkerActive = false;
             tfbotWorkerState = 'coordinator';
