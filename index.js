@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v327.2';
+const TFBOT_CLUSTER_CODE_REVISION = 'v327.3';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2062,7 +2062,7 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'verified_private_peer_session_missing_only;_counter_mac_group_sender_key_and_own_account_sessions_preserved', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_40mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'verified_private_peer_session_missing_only;_from_me_private_messages_counter_mac_group_sender_key_and_own_account_sessions_preserved', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, diagnosticLogStorage: 'bounded_file_and_memory_40mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
 enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, eventBufferListenerInspection: baileysEventBufferListenerInspectionPatchStatus, offlineIngestion: baileysOfflineIngestionPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
@@ -2192,6 +2192,7 @@ async function resolveSignalPeerSessionAliases(sessionId, sock, details, selfPee
 
 async function repairSignalPeerSessionAfterDecryptFailures(sessionId, details, failureKind, attempts, selfPeer, peerIdentity) {
     if (details?.isGroup === true) throw new Error('signal_peer_auto_heal_blocked_for_group_sender_key_failure');
+    if (details?.fromMe === true && details?.isGroup !== true) throw new Error('signal_peer_auto_heal_blocked_for_from_me_private_message');
     if (details?.fromMeLidIdentityUnverified === true) throw new Error('signal_peer_auto_heal_blocked_unverified_from_me_lid_identity');
     if (selfPeer === true || details?.selfChat === true) throw new Error('signal_peer_auto_heal_blocked_for_own_account_session');
     const runtime = activeSessions.get(sessionId);
@@ -2343,8 +2344,8 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     }
     previous.count++;
     previous.lastKind = kind;
-    const repairBlockReason = details.isGroup ? 'group_sender_key_failure_must_not_delete_private_peer_sessions' : selfPeer ? 'own_account_signal_sessions_are_protected' : fromMeLidIdentityUnverified ? 'from_me_lid_identity_unverified_preserve_keys' : '';
-    const repairEligible = !details.isGroup && !selfPeer && !fromMeLidIdentityUnverified && SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
+    const repairBlockReason = details.isGroup ? 'group_sender_key_failure_must_not_delete_private_peer_sessions' : details.fromMe === true ? 'from_me_private_message_must_not_trigger_peer_session_deletion' : selfPeer ? 'own_account_signal_sessions_are_protected' : fromMeLidIdentityUnverified ? 'from_me_lid_identity_unverified_preserve_keys' : '';
+    const repairEligible = !details.isGroup && details.fromMe !== true && !selfPeer && !fromMeLidIdentityUnverified && SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
     if (repairEligible) {
         if (now - Number(previous.repairWindowAt || 0) > SIGNAL_RECOVERY_WINDOW_MS) {
             previous.repairAttempts = 0;
@@ -2487,7 +2488,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.2-baileys-6723-coordinator-signal-recovery';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v327.3-coordinator-poll-admin-endpoints-signal-self-protection';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2968,6 +2969,19 @@ async function restoreAuthenticatedSessionRuntimeStatus(sessionId, session, sock
     console.warn('[session-runtime-status-restored]', { sessionId, previousStatus, status: 'connecte', reason, action: 'keep_authenticated_open_socket_available_without_restarting_or_repairing_signal_state' });
     return true;
 }
+const sessionListStatusRefreshPending = new Set();
+function scheduleSessionListStatusRefresh(sessionId, session, sock, reason) {
+    const id = String(sessionId || '').trim();
+    if (!id || !session || !sock || sessionListStatusRefreshPending.has(id)) return false;
+    sessionListStatusRefreshPending.add(id);
+    setImmediate(() => {
+        void restoreAuthenticatedSessionRuntimeStatus(id, session, sock, reason).catch(error => {
+            console.warn('[sessions-list-status-refresh-failed]', { sessionHash: shortLogHash(id), reason, error: String(error?.message || error).slice(0, 180) });
+        }).finally(() => sessionListStatusRefreshPending.delete(id));
+    });
+    return true;
+}
+
 function clearSessionOpenReadinessRetry(sessionId, expectedSocket = null) {
     const pending = sessionOpenReadinessTimers.get(String(sessionId));
     if (!pending || (expectedSocket && pending.sock !== expectedSocket)) return false;
@@ -3032,7 +3046,6 @@ function scheduleSessionOpenReadinessRetry(sessionId, sock, delayMs = SESSION_OP
 }
 const sessionOwnersCache = new Map();
 const processedLocalCache = new Set();
-let isPurging = false;
 let expiredSessionCleanupPromise = null;
 
 const messageQueues = new WeakMap();
@@ -9664,7 +9677,8 @@ app.get('/logs.txt', async (req, res) => {
     res.setHeader('Vary', 'Accept-Encoding');
     res.type('text/plain');
     const showAllLines = String(req.query?.all || '') === '1' || String(req.query?.all || '').toLowerCase() === 'true';
-    const maxPublicLines = Math.max(100, Math.min(TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES, Number(req.query?.limit || TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES)));
+    const requestedLogLimit = Number(req.query?.limit || 8000);
+    const maxPublicLines = Math.max(100, Math.min(TFBOT_DIAGNOSTIC_MEMORY_MAX_LINES, Number.isFinite(requestedLogLimit) ? Math.floor(requestedLogLimit) : 8000));
     const cacheKey = `${showAllLines ? 'all' : 'tail'}:${maxPublicLines}`;
     const nowMs = Date.now();
     if (!tfbotLogsHttpCache || tfbotLogsHttpCache.key !== cacheKey || nowMs >= tfbotLogsHttpCache.expiresAt) {
@@ -9900,12 +9914,12 @@ app.use((req, res, next) => {
 
 app.use(async (req, res, next) => {
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath);
+    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath) || requestPath === '/list2';
     if (!TFBOT_CLUSTER_ENABLED || req.method === 'OPTIONS' || isValidClusterHop(req) && !isAdminSessionApi) return next();
     if (requestPath === '/ok' || requestPath === TFBOT_CLUSTER_HEALTH_PATH || requestPath === TFBOT_ROUTER_OK_PATH || requestPath === TFBOT_ROUTER_RESOLVE_PATH || requestPath === TFBOT_WORKER_CONTROL_PATH || requestPath === TFBOT_WORKER_POLL_PATH || requestPath === TFBOT_WORKER_FAILURE_PATH || requestPath.startsWith('/__tfbot/router/')) return next();
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
     const proxyAuthPath = normalizeTfbotRequestPath(req.path || '/').replace(/\/+$/, '') || '/';
-    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/list2' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
+    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
     if (!proxyPathIsPublic && !isAuthorizedAdmin(req)) {
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
         return res.status(401).type('application/json').send(JSON.stringify({ ok: false, error: 'token_required' }));
@@ -9933,7 +9947,7 @@ app.use(async (req, res, next) => {
         const retryAfterMs = Math.max(1000, Math.min(5000, tfbotRouterUnavailableRetryAt - Date.now() || 3000));
         res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
+        return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null, coordinatorPoll: tfbotWorkerLastCoordinatorPoll || null, coordinatorSelectionFailure: tfbotCoordinatorLastSelectionFailure || null });
     }
     if (requestHost !== activeHost) {
         res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -9977,7 +9991,7 @@ app.use(async (req, res, next) => {
 app.use((req, res, next) => {
     if (!TFBOT_CLUSTER_ENABLED || !db || req.method === 'OPTIONS' || isValidClusterHop(req) || normalizeTfbotRequestPath(req.path || '') === '/ok' || normalizeTfbotRequestPath(req.path || '') === TFBOT_CLUSTER_HEALTH_PATH || String(req.path || '') === TFBOT_WORKER_CONTROL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_POLL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_FAILURE_PATH || normalizeTfbotRequestPath(req.path || '').startsWith('/__tfbot/router/')) return next();
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/logs.txt' || requestPath === '/list2') return next();
+    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/logs.txt') return next();
     if (/\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf)$/i.test(requestPath)) return next();
     void registerCurrentClusterInstance(false).catch(error => console.warn('[cluster-instance-page-touch-failed]', { path: requestPath, error: error?.message || String(error) }));
     clusterInFlightRequests++;
@@ -10000,7 +10014,6 @@ app.use((req, res, next) => {
         if (isAllowedEmbeddedHomeRequest(req)) return next();
         return sendAccessDeniedPage(req, res);
     }
-    if (requestPath === '/list2') return next();
     if (['/get-code', '/upload-qr'].includes(requestPath) && isSameOriginFrontendApiRequest(req)) return next();
     if (requestPath === '/get-code') {
         let originHost = null;
@@ -10819,12 +10832,18 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
     }
     const contentType = String(req.get('Content-Type') || '');
     if (contentType) headers['Content-Type'] = contentType;
-    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/'))) headers['X-TFBOT-Admin-Forwarded'] = '1';
+    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/')) || normalizeTfbotRequestPath(req.path || '/') === '/list2') headers['X-TFBOT-Admin-Forwarded'] = '1';
     const authorization = String(req.get('Authorization') || '');
     if (authorization) headers.Authorization = authorization;
     const controller = new AbortController();
     const requestTimeoutMs = Math.max(1000, Number(timeoutOverride) || TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
-    const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+    const requestPath = normalizeTfbotRequestPath(req.path || '/');
+    const isLongLivedEventStream = requestPath === '/list/events' || /text\/event-stream/i.test(String(req.get('Accept') || ''));
+    const isFullLogRead = requestPath === '/logs.txt' && ['1', 'true'].includes(String(req.query?.all || '').toLowerCase());
+    const timer = isLongLivedEventStream ? null : setTimeout(() => controller.abort(), isFullLogRead ? Math.max(requestTimeoutMs, 90000) : requestTimeoutMs);
+    const abortOnClientClose = () => { if (!res.writableEnded) controller.abort(); };
+    res.once('close', abortOnClientClose);
+    req.once('aborted', abortOnClientClose);
     try {
         let body;
         let useStreamingBody = false;
@@ -10863,7 +10882,9 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
         console.warn('[cluster-proxy-failed]', { targetInstanceId: instance?._id || null, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 160), action: 'try_next_healthy_instance' });
         return false;
     } finally {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
+        res.off('close', abortOnClientClose);
+        req.off('aborted', abortOnClientClose);
     }
 }
 
@@ -11348,7 +11369,7 @@ async function pollTfbotCoordinatorSelection() {
             const coordinatorReleaseId = normalizeTfbotReleaseId(payload?.releaseId || '');
             const coordinatorCompatibilityKey = getTfbotReleaseCompatibilityKey(coordinatorReleaseId);
             const workerCompatibilityKey = getTfbotReleaseCompatibilityKey(TFBOT_CODE_RELEASE_ID);
-            const pollBase = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: response.status, durationMs: Date.now() - requestStartedAt, contentType: response.headers.get('content-type') || null, coordinatorRevision: String(payload?.revision || '') || null, coordinatorReleaseHash: shortLogHash(coordinatorReleaseKey || ''), selectedHost: normalizeTfbotHost(payload?.activeHost || payload?.host || '') || null, generation: String(payload?.generation || '').slice(0, 80) || null };
+            const pollBase = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: response.status, durationMs: Date.now() - requestStartedAt, contentType: response.headers.get('content-type') || null, coordinatorRevision: String(payload?.revision || '') || null, coordinatorReleaseHash: shortLogHash(coordinatorCompatibilityKey || coordinatorReleaseId || ''), selectedHost: normalizeTfbotHost(payload?.activeHost || payload?.host || '') || null, generation: String(payload?.generation || '').slice(0, 80) || null };
             if (!response.ok || !payload || payload.ok !== true) {
                 const failure = { ...pollBase, ok: false, error: String(payload?.error || (parseError ? 'coordinator_response_invalid_json' : 'coordinator_http_or_application_error')).slice(0, 180), reason: String(payload?.reason || payload?.coordinatorFailure?.error || '').slice(0, 180) || null, retryAfterMs: Number(payload?.retryAfterMs || TFBOT_WORKER_COORDINATOR_POLL_MS), responsePreview: !payload ? responseText.slice(0, 400).replace(/(?:token|authorization|password|secret)\s*[:=]\s*[^\s,]+/ig, '$1=[redacted]') : null, parseError };
                 tfbotWorkerLastCoordinatorPoll = failure;
@@ -12785,12 +12806,14 @@ let adminDeletedSessionIdCache = new Set();
 let adminDeletedSessionIdCacheAt = 0;
 let adminDeletedSessionIdRefreshPromise = null;
 let adminDeletedSessionIdCacheGeneration = 0;
-const ADMIN_DELETED_SESSION_CACHE_TTL_MS = 500;
+const ADMIN_DELETED_SESSION_CACHE_TTL_MS = 1800;
+const ADMIN_DELETED_SESSION_INITIAL_WAIT_MS = 350;
 async function getAdminDeletedSessionIds(force = false) {
     if (!db) return adminDeletedSessionIdCache;
     const now = Date.now();
-    if (!force && now - adminDeletedSessionIdCacheAt < ADMIN_DELETED_SESSION_CACHE_TTL_MS) return adminDeletedSessionIdCache;
-    if (adminDeletedSessionIdRefreshPromise) return adminDeletedSessionIdRefreshPromise;
+    const hasCache = adminDeletedSessionIdCacheAt > 0;
+    if (!force && hasCache && now - adminDeletedSessionIdCacheAt < ADMIN_DELETED_SESSION_CACHE_TTL_MS) return adminDeletedSessionIdCache;
+    if (adminDeletedSessionIdRefreshPromise) return !force ? adminDeletedSessionIdCache : adminDeletedSessionIdRefreshPromise;
     const refreshGeneration = adminDeletedSessionIdCacheGeneration;
     adminDeletedSessionIdRefreshPromise = (async () => {
         try {
@@ -12820,10 +12843,21 @@ async function getAdminDeletedSessionIds(force = false) {
             }
         } catch (error) {
             console.warn('[admin-session-deleted-id-refresh-failed]', { error: error?.message || String(error), fallbackIds: adminDeletedSessionIdCache.size });
-            if (refreshGeneration === adminDeletedSessionIdCacheGeneration) adminDeletedSessionIdCacheAt = Date.now();
+            if (hasCache && refreshGeneration === adminDeletedSessionIdCacheGeneration) adminDeletedSessionIdCacheAt = Date.now();
         }
         return adminDeletedSessionIdCache;
     })().finally(() => { adminDeletedSessionIdRefreshPromise = null; });
+    if (!force && hasCache) return adminDeletedSessionIdCache;
+    if (!force) {
+        let waitTimer = null;
+        const timedWait = new Promise(resolve => {
+            waitTimer = setTimeout(() => resolve(null), ADMIN_DELETED_SESSION_INITIAL_WAIT_MS);
+            if (typeof waitTimer.unref === 'function') waitTimer.unref();
+        });
+        const result = await Promise.race([adminDeletedSessionIdRefreshPromise, timedWait]);
+        if (waitTimer) clearTimeout(waitTimer);
+        return result || adminDeletedSessionIdCache;
+    }
     return adminDeletedSessionIdRefreshPromise;
 }
 
@@ -13062,15 +13096,30 @@ async function runAdminSingleSessionOperation(operationId, sessionId) {
 }
 
 async function getAllAdminSessionIds() {
-    const [owners, authRecords] = await Promise.all([
-        db.collection('session_owners').find({}, { projection: { sessionId: 1 } }).limit(10000).toArray().catch(() => []),
-        db.collection('baileys_auth').find({ _id: { $regex: '^auth-session_' } }, { projection: { _id: 1 } }).limit(10000).toArray().catch(() => [])
-    ]);
-    return [...new Set([
-        ...owners.map(item => String(item?.sessionId || '').trim()),
-        ...authRecords.map(item => String(item?._id || '').match(/^auth-(.+?)(?:-creds|-)/)?.[1] || ''),
-        ...activeSessions.keys()
-    ].filter(value => value && /^[A-Za-z0-9_-]{7,120}$/.test(value)))].slice(0, 10000);
+    if (!db) throw new Error('admin_session_database_unavailable');
+    const sessionIds = new Set();
+    const addSessionId = value => {
+        const id = String(value || '').trim();
+        if (id && /^[A-Za-z0-9_-]{7,120}$/.test(id)) sessionIds.add(id);
+        if (sessionIds.size > 50000) throw new Error('admin_bulk_session_scan_limit_exceeded');
+    };
+    const ownerCursor = db.collection('session_owners').find({}, { projection: { sessionId: 1 } }).batchSize(500).maxTimeMS(20000);
+    try {
+        for await (const owner of ownerCursor) addSessionId(owner?.sessionId);
+    } finally {
+        await ownerCursor.close().catch(() => {});
+    }
+    const authCursor = db.collection('baileys_auth').find({ _id: { $regex: '^auth-session_' } }, { projection: { _id: 1 } }).batchSize(500).maxTimeMS(20000);
+    try {
+        for await (const record of authCursor) {
+            const match = String(record?._id || '').match(/^auth-(session_[A-Za-z0-9_-]+?)-(?:creds|keys-)/);
+            if (match) addSessionId(match[1]);
+        }
+    } finally {
+        await authCursor.close().catch(() => {});
+    }
+    for (const sessionId of activeSessions.keys()) addSessionId(sessionId);
+    return [...sessionIds];
 }
 
 async function runAdminBulkSessionOperation(operationId, sessionIds) {
@@ -13121,6 +13170,24 @@ async function runAdminBulkSessionOperation(operationId, sessionIds) {
     await finishAdminSessionOperation(operationId, status, status === 'completed' ? 'fini' : 'echwe', status === 'completed' ? 'Tout kont yo efase.' : 'Gen kèk kont oswa etap ki pa t kapab efase.');
 }
 
+async function startAdminBulkSessionOperation(requestedOperationId = '') {
+    if (!db) throw new Error('admin_session_database_unavailable');
+    const sessionIds = await getAllAdminSessionIds();
+    const operationId = normalizeAdminOperationId(requestedOperationId) || crypto.randomBytes(12).toString('hex');
+    if (await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ _id: operationId }, { projection: { _id: 1 } })) return { conflict: true, operationId, count: 0 };
+    try {
+        await createAdminSessionOperation(operationId, 'bulk', sessionIds);
+    } catch (error) {
+        if (Number(error?.code) === 11000 || String(error?.codeName || '') === 'DuplicateKey') return { conflict: true, operationId, count: 0 };
+        throw error;
+    }
+    setImmediate(() => { void runAdminBulkSessionOperation(operationId, sessionIds).catch(async error => {
+        await appendAdminSessionOperationStep(operationId, null, 'erè', 'failed', 'Operasyon global la echwe.', error?.message || String(error), { failed: 1 }).catch(() => {});
+        await finishAdminSessionOperation(operationId, 'failed', 'echwe', 'Operasyon global la pa t kapab fini.').catch(() => {});
+    }); });
+    return { conflict: false, operationId, count: sessionIds.length };
+}
+
 app.post('/__tfbot/admin/session-delete', async (req, res) => {
     if (!isValidClusterHop(req) || !isAuthorizedAdmin(req)) return res.status(404).json({ ok: false, error: 'not_found' });
     if (!db || TFBOT_CLUSTER_COORDINATOR_ONLY || TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping)) return res.status(503).json({ ok: false, error: 'session_owner_worker_not_active', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, retryable: true });
@@ -13135,13 +13202,14 @@ app.post('/__tfbot/admin/session-delete', async (req, res) => {
     }
 });
 
-app.get('/api/sessions', async (req, res) => {
+async function handleAdminSessionListRequest(req, res) {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
     if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
     try {
-        const snapshot = await buildSessionListSnapshot();
-        const deletedSessionIds = await getAdminDeletedSessionIds(true);
-        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => item?.SocketAuthenticated === true && item?.Categorie === 'active' && !deletedSessionIds.has(String(item?.ID || '')));
+        const listStartedAt = process.hrtime.bigint();
+        const [snapshot, deletedSessionIds] = await Promise.all([buildSessionListSnapshot(), getAdminDeletedSessionIds(false)]);
+        const activeOnly = ['1', 'true', 'yes'].includes(String(req.query?.active || '').toLowerCase());
+        const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => !deletedSessionIds.has(String(item?.ID || '')) && (!activeOnly || item?.SocketAuthenticated === true && item?.Categorie === 'active'));
         const sessions = visibleSnapshot.map(item => ({
             SessionId: String(item.ID || ''),
             Name: String(item.Name || 'Inconnu'),
@@ -13149,20 +13217,37 @@ app.get('/api/sessions', async (req, res) => {
             TempsConnexion: String(item.Alive || ''),
             Status: String(item.Sessions || 'deconnecte'),
             Format: String(item.Format || ''),
-            Mode: String(item.Mode || '')
+            Mode: String(item.Mode || ''),
+            Category: String(item.Categorie || 'unknown'),
+            Authenticated: item.SocketAuthenticated === true,
+            Credentials: String(item.Credentials || 'unknown'),
+            Owner: String(item.Owner || ''),
+            RestoreError: item.RestoreError || null,
+            DisconnectCode: item.DisconnectCode ?? null,
+            NextRetryAt: item.NextRetryAt || null
         }));
-        const body = JSON.stringify({ ok: true, count: sessions.length, sessions, dataState: 'ready', workersChecked: 1 });
+        const snapshotReady = Array.isArray(sessionListSnapshotCache);
+        const deletedIdsReady = adminDeletedSessionIdCacheAt > 0;
+        const dataReady = snapshotReady && deletedIdsReady;
+        const body = JSON.stringify({ ok: true, count: sessions.length, sessions, dataState: dataReady ? 'ready' : 'warming', refreshPending: !!sessionListSnapshotPromise || !!adminDeletedSessionIdRefreshPromise, retryAfterMs: dataReady ? 0 : 1200, workersChecked: 1, activeOnly });
         const etag = `W/\"${shortLogHash(body)}-${Buffer.byteLength(body, 'utf8')}\"`;
         res.setHeader('Cache-Control', 'private, max-age=1, stale-while-revalidate=3');
+        res.setHeader('X-TFBOT-Data-State', dataReady ? 'ready' : 'warming');
+        if (!dataReady) res.setHeader('Retry-After', '1');
         res.setHeader('ETag', etag);
         res.setHeader('Vary', 'Authorization');
+        res.setHeader('Server-Timing', `sessions;dur=${Number(process.hrtime.bigint() - listStartedAt) / 1e6}`);
+        res.setHeader('X-TFBOT-Query-Duration-Ms', String(Math.round(Number(process.hrtime.bigint() - listStartedAt) / 1e6)));
         if (String(req.get('If-None-Match') || '') === etag) return res.status(304).end();
         return res.status(200).type('application/json').send(body);
     } catch (error) {
-        console.error('[admin-sessions-list-failed]', { error: error?.message || String(error) });
-        return res.status(500).json({ ok: false, error: 'sessions_list_failed' });
+        console.error('[admin-sessions-list-failed]', { errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 300), path: req.path, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null });
+        return res.status(500).json({ ok: false, error: 'sessions_list_failed', retryable: true });
     }
-});
+}
+
+app.get('/api/sessions', handleAdminSessionListRequest);
+app.get('/list2', handleAdminSessionListRequest);
 
 app.delete('/api/sessions', async (req, res) => {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
@@ -13170,15 +13255,9 @@ app.delete('/api/sessions', async (req, res) => {
     if (!db) return res.status(503).json({ ok: false, error: 'admin_session_database_unavailable', retryable: true });
     try {
         if (req.body?.all === true || req.body?.all === 'true' || req.body?.all === 1 || req.body?.all === '1') {
-            const sessionIds = await getAllAdminSessionIds();
-            const operationId = normalizeAdminOperationId(req.body?.operationId) || crypto.randomBytes(12).toString('hex');
-            if (await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ _id: operationId })) return res.status(409).json({ ok: false, error: 'operation_id_already_used' });
-            await createAdminSessionOperation(operationId, 'bulk', sessionIds);
-            setImmediate(() => { void runAdminBulkSessionOperation(operationId, sessionIds).catch(async error => {
-                await appendAdminSessionOperationStep(operationId, null, 'erè', 'failed', 'Operasyon global la echwe.', error?.message || String(error), { failed: 1 }).catch(() => {});
-                await finishAdminSessionOperation(operationId, 'failed', 'echwe', 'Operasyon global la pa t kapab fini.').catch(() => {});
-            }); });
-            return res.status(202).json({ ok: true, operationId, status: 'running', count: sessionIds.length });
+            const queued = await startAdminBulkSessionOperation(req.body?.operationId);
+            if (queued.conflict) return res.status(409).json({ ok: false, error: 'operation_id_already_used' });
+            return res.status(202).json({ ok: true, operationId: queued.operationId, status: 'running', count: queued.count });
         }
         const sessionId = String(req.body?.sessionId || '').trim();
         const operationId = normalizeAdminOperationId(req.body?.operationId) || crypto.randomBytes(12).toString('hex');
@@ -13286,50 +13365,21 @@ function isBotIframeDocumentRequest(req, html = '') {
     return false;
 }
 
-app.get('/list2', (req, res) => {
-    console.warn('[public-list2-purge-requested]', { method: req.method, requestId: req.get('x-request-id') || null });
-    if (isPurging) return res.type('text/plain').send('SUPPRESSION DEJA EN COURS.');
-    isPurging = true;
-    res.type('text/plain').send('SUPPRESSION EN COURS. LES SESSIONS ET DONNEES SERONT EFFACEES SOUS PEU.');
-    (async () => {
-        try {
-            const ownerCol = db.collection('session_owners');
-            for (const [sId, session] of activeSessions.entries()) {
-                if (session.sock && session.number) {
-                    try {
-                        const doc = await ownerCol.findOne({ sessionId: sId });
-                        const lang = (doc && doc.lang && translations[doc.lang]) ? doc.lang : 'en';
-                        const t = translations[lang];
-                        const hostName = doc && doc.Name ? doc.Name : "Bot (tfbot)";
-                        await sendImageCaptioned(session.sock, session.number + '@s.whatsapp.net', adamLogoBuffer, t.disconnect_sys_title, t.disconnect_sys_msg, hostName);
-                        await new Promise(resolve => setTimeout(resolve, 2500));
-                    } catch (err) {}
-                    try {
-                        await Promise.resolve(session.sock.logout()).catch(() => {});
-                        if (session.sock.ws) session.sock.ws.close();
-                    } catch (err) {}
-                }
-            }
-            for (const sId of [...sessionRuntimeLockTimers.keys()]) await releaseSessionRuntimeLock(sId);
-            await db.collection('session_runtime_locks').deleteMany({ owner: processInstanceId });
-            await db.collection('baileys_auth').deleteMany({});
-            await db.collection('session_owners').deleteMany({});
-            await db.collection('group_settings').deleteMany({});
-            await db.collection('processed_messages').deleteMany({});
-            await db.collection('group_del2').deleteMany({});
-            await db.collection('group_del3').deleteMany({});
-            sessionOwnersCache.clear();
-            groupMetadataCache.clear();
-            groupSettingsCache.clear();
-            msgRetryCounterCache.clear();
-            msgRetryCounterExpiryCache.clear();
-            activeSessions.clear();
-            activeDel2UsersCache.clear();
-            activeDel3RulesCache.clear();
-            processedLocalCache.clear();
-        } catch (e) {}
-        isPurging = false;
-    })();
+app.post('/list2', async (req, res) => {
+    if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
+    if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+    if (!db) return res.status(503).json({ ok: false, error: 'admin_session_database_unavailable', retryable: true });
+    const confirmed = req.body?.all === true || req.body?.all === 'true' || req.body?.confirm === 'DELETE_ALL';
+    if (!confirmed) return res.status(400).json({ ok: false, error: 'explicit_bulk_confirmation_required', required: { all: true } });
+    try {
+        const queued = await startAdminBulkSessionOperation(req.body?.operationId);
+        if (queued.conflict) return res.status(409).json({ ok: false, error: 'operation_id_already_used' });
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(202).json({ ok: true, operationId: queued.operationId, status: 'running', count: queued.count });
+    } catch (error) {
+        console.error('[admin-list2-bulk-operation-start-failed]', { errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 300), workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState });
+        return res.status(500).json({ ok: false, error: 'bulk_session_operation_start_failed', cause: String(error?.message || error).slice(0, 240), retryable: true });
+    }
 });
 
 function getUptimeString(ms) {
@@ -13442,24 +13492,36 @@ const ownerCol = db?.collection ? db.collection('session_owners') : null;
 const now = Date.now();
 let ownerDocs = [];
 if (ownerCol) {
+    let ownerCursor = null;
     try {
-        ownerDocs = await ownerCol.find({}, { projection: { sessionId: 1, createdAt: 1, ownerLeaseUntil: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, socketAuthenticated: 1, socketReady: 1, connectionEverOpened: 1, connectionEverOpenedAt: 1, accountFirstConnectedAt: 1, connectedSince: 1, socketAuthenticatedAt: 1, everAuthenticated: 1, everConnected: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, reauthRequired: 1, credentialsRevoked: 1, duplicateAccountOf: 1, duplicateOfSessionId: 1, format: 1, Format: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, pairingRestartRequiredAt: 1, PairingNumber: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, lastWhatsAppEventAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, DisconnectCode: 1, DisconnectReason: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, Name: 1, Number: 1, number: 1, OwnerNumber: 1, ownerNumber: 1, OwnerPhone: 1, ownerPhone: 1, DeployerNumber: 1, deployerNumber: 1, AccountJid: 1, OwnerLid: 1, mode: 1, Mode: 1, unconnectedSinceAt: 1, disconnectTime: 1, statusUpdatedAt: 1, lastInboundUpsertAt: 1, lastInboundUpsertType: 1, lastInboundUpsertCount: 1, lastCommandDetectedAt: 1, lastCommandName: 1, lastCommandOutcome: 1, lastCommandError: 1, lastWorkerState: 1, lastWorkerActive: 1, lastWorkerStopping: 1, lastSessionDraining: 1, lastMessageUpsertListenerCount: 1, lastCommandWorkerState: 1, lastCommandWorkerActive: 1, lastCommandWorkerStopping: 1, lastCommandSessionDraining: 1, lastStartupStage: 1 } }).sort({ createdAt: -1 }).limit(5000).toArray();
+        ownerCursor = ownerCol.find({}, { projection: { sessionId: 1, createdAt: 1, ownerLeaseUntil: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, socketAuthenticated: 1, socketReady: 1, connectionEverOpened: 1, connectionEverOpenedAt: 1, accountFirstConnectedAt: 1, connectedSince: 1, socketAuthenticatedAt: 1, everAuthenticated: 1, everConnected: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, reauthRequired: 1, credentialsRevoked: 1, duplicateAccountOf: 1, duplicateOfSessionId: 1, format: 1, Format: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, pairingRestartRequiredAt: 1, PairingNumber: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, lastWhatsAppEventAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, DisconnectCode: 1, DisconnectReason: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, Name: 1, Number: 1, number: 1, OwnerNumber: 1, ownerNumber: 1, OwnerPhone: 1, ownerPhone: 1, DeployerNumber: 1, deployerNumber: 1, AccountJid: 1, OwnerLid: 1, mode: 1, Mode: 1, unconnectedSinceAt: 1, disconnectTime: 1, statusUpdatedAt: 1, lastInboundUpsertAt: 1, lastInboundUpsertType: 1, lastInboundUpsertCount: 1, lastCommandDetectedAt: 1, lastCommandName: 1, lastCommandOutcome: 1, lastCommandError: 1, lastWorkerState: 1, lastWorkerActive: 1, lastWorkerStopping: 1, lastSessionDraining: 1, lastMessageUpsertListenerCount: 1, lastCommandWorkerState: 1, lastCommandWorkerActive: 1, lastCommandWorkerStopping: 1, lastCommandSessionDraining: 1, lastStartupStage: 1 } }).sort({ createdAt: -1 }).batchSize(500).maxTimeMS(20000);
+        for await (const ownerDoc of ownerCursor) {
+            ownerDocs.push(ownerDoc);
+            if (ownerDocs.length > 50000) throw new Error('sessions_list_owner_scan_limit_exceeded');
+        }
     } catch (ownerReadError) {
-        console.error('[sessions-list-database-read-failed]', ownerReadError?.message || String(ownerReadError));
+        console.error('[sessions-list-database-read-failed]', { errorName: ownerReadError?.name || 'Error', error: String(ownerReadError?.message || ownerReadError).slice(0, 300), scannedOwners: ownerDocs.length });
+        throw ownerReadError;
+    } finally {
+        if (ownerCursor) await ownerCursor.close().catch(() => {});
     }
 }
 const ownerIds = new Set();
 const credentialDocsBySession = new Map();
 if (db?.collection) {
-    const knownSessionIds = [...new Set([...ownerDocs.map(owner => String(owner?.sessionId || '').trim()), ...activeSessions.keys()].filter(Boolean))];
-    const authDocumentIds = knownSessionIds.map(sessionId => `auth-${sessionId}-creds`);
-    const authDocs = authDocumentIds.length ? await db.collection('baileys_auth').find({ _id: { $in: authDocumentIds } }, { projection: { 'creds.registered': 1, 'creds.me.id': 1, 'creds.me.lid': 1, 'creds.me.name': 1 } }).limit(5000).toArray().catch(error => {
-        console.error('[sessions-list-credential-read-failed]', error?.message || String(error));
-        return [];
-    }) : [];
-    for (const authDoc of authDocs) {
-        const match = String(authDoc?._id || '').match(/^auth-(.*)-creds$/);
-        if (match && !match[1].startsWith('temp_')) credentialDocsBySession.set(match[1], authDoc);
+    let authCursor = null;
+    try {
+        authCursor = db.collection('baileys_auth').find({ _id: /^auth-session_[A-Za-z0-9_-]+-creds$/ }, { projection: { _id: 1, 'creds.registered': 1, 'creds.me.id': 1, 'creds.me.lid': 1, 'creds.me.name': 1 } }).batchSize(500).maxTimeMS(20000);
+        for await (const authDoc of authCursor) {
+            const match = String(authDoc?._id || '').match(/^auth-(session_[A-Za-z0-9_-]+)-creds$/);
+            if (match) credentialDocsBySession.set(match[1], authDoc);
+            if (credentialDocsBySession.size > 50000) throw new Error('sessions_list_auth_scan_limit_exceeded');
+        }
+    } catch (authReadError) {
+        console.error('[sessions-list-credential-read-failed]', { errorName: authReadError?.name || 'Error', error: String(authReadError?.message || authReadError).slice(0, 300), scannedCredentials: credentialDocsBySession.size });
+        throw authReadError;
+    } finally {
+        if (authCursor) await authCursor.close().catch(() => {});
     }
 }
 const toTimestamp = value => {
@@ -13570,7 +13632,7 @@ for (const ownerDoc of ownerDocs) {
           if (ownerDoc.lastDisconnectCode != null || ownerDoc.lastDisconnectReason) {
               void ownerCol?.updateOne({ sessionId }, { $unset: { lastDisconnectCode: 1, lastDisconnectReason: 1 } }).catch(() => {});
           }
-          if (!['connecte', 'connected'].includes(localRuntimeStatus)) await restoreAuthenticatedSessionRuntimeStatus(sessionId, localSession, localSession.sock, 'sessions_list_verified_open_socket');
+          if (!['connecte', 'connected'].includes(localRuntimeStatus)) scheduleSessionListStatusRefresh(sessionId, localSession, localSession.sock, 'sessions_list_verified_open_socket');
       }
   } else if (localSocketOperational) {
       status = 'synchronisation';
@@ -13727,7 +13789,6 @@ for (const [sessionId, authDoc] of credentialDocsBySession.entries()) {
 }
 for (const localSession of activeSessions.values()) {
   if (ownerIds.has(localSession.id)) continue;
-  if (credentialDocsBySession.has(localSession.id)) continue;
   const isAuthenticated = isAuthenticatedSocketOperational(localSession, localSession.sock);
   const idTimestamp = getIdTimestamp(localSession.id);
   const format = normalizeConnectionFormat(localSession.format || 'pair');
@@ -13746,7 +13807,7 @@ for (const localSession of activeSessions.values()) {
   if (isAuthenticated) {
       localSession.lastDisconnectCode = null;
       localSession.lastDisconnectReason = null;
-      if (!['connecte', 'connected'].includes(String(localSession.status || '').toLowerCase())) await restoreAuthenticatedSessionRuntimeStatus(localSession.id, localSession, localSession.sock, 'sessions_list_verified_open_socket');
+      if (!['connecte', 'connected'].includes(String(localSession.status || '').toLowerCase())) scheduleSessionListStatusRefresh(localSession.id, localSession, localSession.sock, 'sessions_list_verified_open_socket');
   }
   const retryAt = Math.max(reconnectTimers.has(localSession.id) ? Number(reconnectRetryDueAt.get(localSession.id) || 0) : 0, sessionLockRetryTimers.has(localSession.id) ? Number(sessionLockRetryDueAt.get(localSession.id) || 0) : 0);
   const activeRetryAt = retryAt > now ? retryAt : 0;
@@ -13759,6 +13820,37 @@ for (const localSession of activeSessions.values()) {
   const currentClose = String(localSession.lastWhatsAppEvent || '').toLowerCase() === 'close';
   const aliveSince = getAccountAliveTimestamp(null, localSession, isAuthenticated);
   sessionsList.push({ ID: localSession.id, Sessions: localDisplayStatus, Categorie: isAuthenticated && localWorkerReady ? 'active' : localDisplayStatus === 'forbidden_wait' ? 'forbidden' : previouslyConnected && localDisplayStatus === 'reconnexion' ? 'reconnexion' : pairingPending || registered ? 'connexion' : 'authentification_incomplete', Credentials: isAuthenticated || registered ? 'recuperables' : 'incomplets', Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST, OwnerLeaseUntil: tfbotWorkerLeaseUntil > now ? new Date(tfbotWorkerLeaseUntil).toISOString() : null, SocketAuthenticated: isAuthenticated, SocketReady: isWhatsAppSocketReady(localSession, localSession.sock), RestoreError: restoreError, NextRetryAt: isAuthenticated ? null : activeRetryAt ? new Date(activeRetryAt).toISOString() : null, ...getTfbotSessionDiagnosticFields(localSession.id, localSession, {}), DuplicateOf: null, Numero: getAuthenticatedPhoneNumber(localSession.sock?.user || null, localSession.authState?.creds) || 'N/A', Name: sanitizeSessionDisplayName(localSession.sock?.user?.name || localSession.sock?.user?.notify || localSession.authState?.creds?.me?.name || 'Bot (tfbot)'), Format: format, Mode: 'prive', WhatsAppEvent: localSession.lastWhatsAppEvent || null, WhatsAppStateAt: localSession.lastWhatsAppEventAt || null, InvalidStatusSinceAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt || null, InvalidStatusExpiresAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt ? new Date(parseSessionStatusTimestamp(localSession.invalidStatusSinceAt) + SESSION_INVALID_STATUS_TTL_MS).toISOString() : null, DisconnectCode: currentClose && !isAuthenticated ? localSession.lastDisconnectCode || null : null, DisconnectReason: currentClose && !isAuthenticated ? localSession.lastDisconnectReason || null : null, Alive: isAuthenticated ? getUptimeString(Math.max(1000, aliveSince ? now - aliveSince : 1000)) : null });
+}
+for (const [sessionId, authDoc] of credentialDocsBySession.entries()) {
+    if (ownerIds.has(sessionId) || activeSessions.has(sessionId)) continue;
+    const credentials = authDoc?.creds || null;
+    const registered = hasRegisteredWhatsAppIdentity(credentials, null);
+    const name = sanitizeSessionDisplayName(credentials?.me?.name || 'Bot (tfbot)');
+    sessionsList.push({
+        ID: sessionId,
+        Sessions: 'authentification_incomplete',
+        Categorie: 'authentification_incomplete',
+        Credentials: registered ? 'recuperables' : 'incomplets',
+        Owner: null,
+        OwnerLeaseUntil: null,
+        SocketAuthenticated: false,
+        SocketReady: false,
+        RestoreError: 'missing_session_owner_record',
+        NextRetryAt: null,
+        ...getTfbotSessionDiagnosticFields(sessionId, null, {}),
+        DuplicateOf: null,
+        Numero: getAuthenticatedPhoneNumber(null, credentials) || 'N/A',
+        Name: name,
+        Format: 'pair',
+        Mode: 'prive',
+        WhatsAppEvent: null,
+        WhatsAppStateAt: null,
+        InvalidStatusSinceAt: null,
+        InvalidStatusExpiresAt: null,
+        DisconnectCode: null,
+        DisconnectReason: null,
+        Alive: null
+    });
 }
         return sessionsList;
     } catch (error) {
@@ -13803,8 +13895,8 @@ for (const localSession of activeSessions.values()) {
 }
 
 let sessionListSnapshotCacheInvalidationAt = 0;
-const SESSION_LIST_SNAPSHOT_CACHE_TTL_MS = Math.max(500, Math.min(5000, Number(process.env.SESSION_LIST_SNAPSHOT_CACHE_TTL_MS || 1800)));
-const SESSION_LIST_DATABASE_WAIT_MS = Math.max(250, Math.min(2500, Number(process.env.SESSION_LIST_DATABASE_WAIT_MS || 900)));
+const SESSION_LIST_SNAPSHOT_CACHE_TTL_MS = Math.max(1000, Math.min(10000, Number(process.env.SESSION_LIST_SNAPSHOT_CACHE_TTL_MS || 3500)));
+const SESSION_LIST_DATABASE_WAIT_MS = Math.max(200, Math.min(1500, Number(process.env.SESSION_LIST_DATABASE_WAIT_MS || 650)));
 function invalidateSessionListSnapshotCache() {
     sessionListSnapshotCacheInvalidationAt = Date.now();
     sessionListSnapshotCacheAt = 0;
@@ -13858,23 +13950,34 @@ function buildFastLocalSessionListSnapshot() {
     }
     return [...rows.values()].sort((a, b) => String(a.Name || '').localeCompare(String(b.Name || '')));
 }
+function startSessionListSnapshotRefresh() {
+    if (sessionListSnapshotPromise) return sessionListSnapshotPromise;
+    const invalidationAtStart = sessionListSnapshotCacheInvalidationAt;
+    sessionListSnapshotPromise = buildSessionListSnapshotUncached().then(sessions => {
+        sessionListSnapshotCache = sessions;
+        sessionListSnapshotCacheAt = Date.now();
+        if (sessionListSnapshotCacheInvalidationAt > invalidationAtStart) sessionListSnapshotCacheAt = Math.min(sessionListSnapshotCacheAt, sessionListSnapshotCacheInvalidationAt - 1);
+        return sessions;
+    }).finally(() => {
+        sessionListSnapshotPromise = null;
+    });
+    return sessionListSnapshotPromise;
+}
+
 async function buildSessionListSnapshot() {
     const now = Date.now();
-    if (sessionListSnapshotCache && now - sessionListSnapshotCacheAt < SESSION_LIST_SNAPSHOT_CACHE_TTL_MS && sessionListSnapshotCacheInvalidationAt <= sessionListSnapshotCacheAt) return buildFastLocalSessionListSnapshot();
-    if (!sessionListSnapshotPromise) {
-        sessionListSnapshotPromise = buildSessionListSnapshotUncached().then(sessions => {
-            sessionListSnapshotCache = sessions;
-            sessionListSnapshotCacheAt = Date.now();
-            return sessions;
-        }).finally(() => {
-            sessionListSnapshotPromise = null;
-        });
+    const hasCache = Array.isArray(sessionListSnapshotCache);
+    const cacheFresh = hasCache && now - sessionListSnapshotCacheAt < SESSION_LIST_SNAPSHOT_CACHE_TTL_MS && sessionListSnapshotCacheInvalidationAt <= sessionListSnapshotCacheAt;
+    if (hasCache) {
+        if (!cacheFresh && !sessionListSnapshotPromise) void startSessionListSnapshotRefresh().catch(error => console.warn('[sessions-list-background-refresh-failed]', { error: String(error?.message || error).slice(0, 180) }));
+        return buildFastLocalSessionListSnapshot();
     }
+    const refresh = startSessionListSnapshotRefresh();
     const timeout = new Promise(resolve => {
         const timer = setTimeout(() => resolve(null), SESSION_LIST_DATABASE_WAIT_MS);
         if (typeof timer.unref === 'function') timer.unref();
     });
-    const result = await Promise.race([sessionListSnapshotPromise, timeout]);
+    const result = await Promise.race([refresh, timeout]);
     return result || buildFastLocalSessionListSnapshot();
 }
 
