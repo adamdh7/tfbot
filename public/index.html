@@ -17,7 +17,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#000000">
-    <meta name="description" content="Bot (tfbot) permet de connecter un appareil à WhatsApp à l’aide d’un code de paire ou d’un QR code, avec une interface adaptée aux mobiles.">
+    <meta name="description" content="Bot (tfbot) pèmèt de connecter un appareil à WhatsApp à l’aide d’un code de paire ou d’un QR code, avec une interface adaptée aux mobiles.">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <meta name="author" content="Adam D’H7">
     <meta name="application-name" content="Bot (tfbot)">
@@ -55,15 +55,10 @@
             overflow: hidden;
             overscroll-behavior: none;
             scrollbar-width: none;
-            -ms-overflow-style: none;
         }
         html::-webkit-scrollbar,
-        body::-webkit-scrollbar,
-        .app-container::-webkit-scrollbar,
-        .view-overlay::-webkit-scrollbar {
+        body::-webkit-scrollbar {
             display: none;
-            width: 0;
-            height: 0;
         }
         .app-container:focus,
         .view-overlay:focus {
@@ -81,8 +76,8 @@
             overscroll-behavior: none;
             display: flex;
             flex-direction: column;
-            align-items: stretch;
-            justify-content: flex-start;
+            align-items: center;
+            justify-content: center;
             -webkit-user-select: none;
             user-select: none;
         }
@@ -91,46 +86,39 @@
             height: 100%;
             height: 100dvh;
             min-height: 0;
-            max-width: 100%;
+            max-width: 680px;
             display: flex;
             flex-direction: column;
             position: relative;
-            padding: max(env(safe-area-inset-top), 8px) clamp(14px, 4vw, 24px) max(env(safe-area-inset-bottom), 10px);
+            padding: max(env(safe-area-inset-top), 12px) clamp(16px, 4.5vw, 28px) max(env(safe-area-inset-bottom), 12px);
             overflow-x: hidden;
             overflow-y: auto;
             overscroll-behavior: none;
             scrollbar-width: none;
-            -ms-overflow-style: none;
             transition: transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.35s ease;
-            margin: 0 auto;
         }
         .app-container.bg-scale {
             transform: scale(0.92);
             opacity: 0.4;
             pointer-events: none;
         }
-        .app-container.no-transition,
-        .view-overlay.no-transition {
-            transition: none !important;
-        }
         .header {
             text-align: center;
-            margin-top: clamp(2px, 1.2vh, 12px);
-            margin-bottom: clamp(6px, 1.2vh, 12px);
+            margin-top: clamp(4px, 2.8vh, 28px);
+            margin-bottom: clamp(8px, 1.5vh, 16px);
             position: relative;
-            flex-shrink: 0;
         }
         .header-top {
             display: flex;
             justify-content: center;
             align-items: center;
             position: relative;
-            margin-bottom: 10px;
+            margin-bottom: 16px;
         }
         .logo-area {
-            width: clamp(52px, 12vw, 72px);
-            height: clamp(52px, 12vw, 72px);
-            border-radius: 18px;
+            width: clamp(60px, 15vw, 80px);
+            height: clamp(60px, 15vw, 80px);
+            border-radius: 20px;
             overflow: hidden;
             cursor: default;
             pointer-events: none;
@@ -148,7 +136,7 @@
         }
         .menu-icon {
             position: absolute;
-            right: 6px;
+            right: 10px;
             cursor: pointer;
             background: transparent;
             display: flex;
@@ -156,8 +144,8 @@
             justify-content: center;
         }
         .menu-icon svg {
-            width: 24px;
-            height: 24px;
+            width: 26px;
+            height: 26px;
             stroke: #ffffff;
         }
         h1 {
@@ -182,12 +170,12 @@
             justify-content: center;
             gap: 6px;
             background: var(--glass);
-            padding: 7px 14px;
+            padding: 8px 16px;
             border-radius: 20px;
-            font-size: clamp(11px, 3.3vw, 13px);
+            font-size: clamp(11px, 3.5vw, 13px);
             font-weight: 500;
             color: #ffffff;
-            margin-top: 6px;
+            margin-top: 10px;
             cursor: pointer;
             border: none;
         }
@@ -195,22 +183,19 @@
             flex: 1 1 auto;
             min-height: 0;
             min-width: 0;
-            width: 100%;
             display: flex;
             flex-direction: column;
-            justify-content: flex-start;
-            gap: clamp(10px, 2vh, 16px);
+            justify-content: center;
+            gap: clamp(10px, 2.5vh, 18px);
             padding-bottom: clamp(4px, 1vh, 10px);
-            padding-top: clamp(4px, 1.5vh, 14px);
         }
         .input-wrapper {
             background: var(--glass);
-            border-radius: 16px;
-            padding: clamp(12px, 3.5vw, 16px);
+            border-radius: 18px;
+            padding: clamp(14px, 4vw, 18px);
             display: flex;
             align-items: center;
             border: none;
-            width: 100%;
         }
         .input-wrapper svg {
             margin-right: 12px;
@@ -230,15 +215,14 @@
         .action-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: clamp(10px, 3vw, 14px);
-            margin-top: 4px;
-            width: 100%;
+            gap: clamp(10px, 3vw, 15px);
+            margin-top: 10px;
         }
         .btn {
             background: #ffffff;
             color: #000000;
-            padding: clamp(14px, 3.5vw, 18px);
-            border-radius: 16px;
+            padding: clamp(15px, 4vw, 20px);
+            border-radius: 18px;
             font-size: clamp(14px, 4vw, 16px);
             font-weight: 600;
             cursor: pointer;
@@ -246,10 +230,9 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 10px;
+            gap: 12px;
             font-family: 'Outfit', sans-serif;
             border: none;
-            width: 100%;
         }
         .btn svg {
             stroke: #000000;
@@ -266,10 +249,9 @@
             border: none;
             border-radius: 0;
             padding: 0;
-            margin-top: 16px;
+            margin-top: 20px;
             text-align: center;
             display: none;
-            width: 100%;
         }
         .code-box {
             font-family: 'Courier New', monospace;
@@ -344,12 +326,11 @@
             z-index: 1000;
             display: flex;
             flex-direction: column;
-            padding: max(36px, env(safe-area-inset-top)) clamp(14px, 4.5vw, 28px) max(20px, env(safe-area-inset-bottom));
+            padding: max(40px, env(safe-area-inset-top)) clamp(16px, 5vw, 30px) max(24px, env(safe-area-inset-bottom));
             overflow-x: hidden;
             overflow-y: auto;
             overscroll-behavior: none;
             scrollbar-width: none;
-            -ms-overflow-style: none;
             transform: translateX(100%);
             visibility: hidden;
             pointer-events: none;
@@ -362,29 +343,28 @@
         }
         .overlay-close {
             position: absolute;
-            top: clamp(12px, 3.5vh, 20px);
-            left: 16px;
+            top: clamp(15px, 4vh, 24px);
+            left: 20px;
             cursor: pointer;
             padding: 10px;
             z-index: 1001;
         }
         .view-overlay h2 {
-            margin-top: 6px;
-            margin-bottom: clamp(10px, 2vh, 18px);
+            margin-top: 10px;
+            margin-bottom: clamp(12px, 2.5vh, 24px);
             text-align: center;
-            font-size: clamp(20px, 5.5vw, 24px);
-            flex-shrink: 0;
+            font-size: clamp(20px, 6vw, 24px);
         }
         .menu-item,
         .lang-btn {
             width: 100%;
-            min-height: 50px;
-            padding: clamp(13px, 3.5vw, 17px) 16px;
+            min-height: 54px;
+            padding: clamp(15px, 4vw, 19px) 16px;
             border: 0;
-            border-radius: 14px;
-            margin-bottom: 8px;
+            border-radius: 16px;
+            margin-bottom: 10px;
             text-align: center;
-            font-size: clamp(15px, 4.2vw, 17px);
+            font-size: clamp(15px, 4.5vw, 17px);
             font-weight: 500;
             cursor: pointer;
             background: var(--glass);
@@ -414,19 +394,18 @@
         .points-header {
             font-size: clamp(18px, 5vw, 20px);
             text-align: center;
-            margin-top: clamp(8px, 3vh, 24px);
-            margin-bottom: clamp(10px, 2.5vh, 20px);
+            margin-top: clamp(12px, 4vh, 32px);
+            margin-bottom: clamp(12px, 3vh, 28px);
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 10px;
-            flex-shrink: 0;
         }
         .btn-clicks {
             background: var(--glass);
             color: #ffffff;
-            padding: clamp(14px, 3.5vw, 18px);
-            border-radius: 14px;
+            padding: clamp(16px, 4vw, 20px);
+            border-radius: 16px;
             border: 0;
             text-align: center;
             font-weight: 600;
@@ -440,6 +419,7 @@
             background: #29292c;
             transform: scale(0.985);
         }
+
         .social-links-shell {
             width: 100%;
             display: flex;
@@ -454,15 +434,15 @@
             align-items: center;
             width: 100%;
             padding: 0 4px;
-            gap: clamp(8px, 2.5vw, 18px);
+            gap: clamp(8px, 2.5vw, 20px);
         }
         .social-links-row::-webkit-scrollbar {
             display: none;
         }
         .social-link {
             flex: 0 0 auto;
-            width: clamp(26px, 6.5vw, 34px);
-            height: clamp(26px, 6.5vw, 34px);
+            width: clamp(28px, 7vw, 36px);
+            height: clamp(28px, 7vw, 36px);
             border-radius: 0;
             background: transparent;
             border: 0;
@@ -478,8 +458,8 @@
         .social-link svg {
             width: 100%;
             height: 100%;
-            max-width: 28px;
-            max-height: 28px;
+            max-width: 30px;
+            max-height: 30px;
             fill: currentColor;
             display: block;
         }
@@ -493,15 +473,14 @@
             width: 100%;
             padding-top: 8px;
             padding-bottom: 0;
-            flex-shrink: 0;
         }
         .social-footer.points-footer {
             margin-top: 10px;
             padding-top: 0;
         }
         .social-menu-top {
-            margin-top: 6px;
-            margin-bottom: 8px;
+            margin-top: 8px;
+            margin-bottom: 10px;
         }
         .info-container {
             display: flex;
@@ -590,68 +569,95 @@
         #qr-container canvas {
             height: clamp(180px, 58vw, 260px) !important;
         }
+        .app-container::-webkit-scrollbar,
+        .view-overlay::-webkit-scrollbar {
+            display: none;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .app-container,
+            .view-overlay {
+                scrollbar-width: thin;
+                scrollbar-color: #555555 #111111;
+            }
+            .app-container::-webkit-scrollbar,
+            .view-overlay::-webkit-scrollbar {
+                display: block;
+                width: 8px;
+            }
+            .app-container::-webkit-scrollbar-track,
+            .view-overlay::-webkit-scrollbar-track {
+                background: #111111;
+            }
+            .app-container::-webkit-scrollbar-thumb,
+            .view-overlay::-webkit-scrollbar-thumb {
+                background: #555555;
+                border-radius: 8px;
+            }
+        }
         @media (max-height: 740px) {
             .header {
-                margin-top: 2px;
-                margin-bottom: 6px;
+                margin-top: 4px;
+                margin-bottom: 8px;
             }
             .view-overlay {
-                padding-top: max(24px, env(safe-area-inset-top));
+                padding-top: max(28px, env(safe-area-inset-top));
             }
             .view-overlay h2 {
-                margin-top: 2px;
-                margin-bottom: 10px;
+                margin-top: 4px;
+                margin-bottom: 12px;
             }
             .menu-item,
             .lang-btn {
-                min-height: 44px;
-                padding-top: 11px;
-                padding-bottom: 11px;
-                margin-bottom: 6px;
+                min-height: 46px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                margin-bottom: 7px;
             }
             .points-header {
-                margin-top: 2px;
-                margin-bottom: 10px;
+                margin-top: 4px;
+                margin-bottom: 12px;
             }
             .social-footer {
                 padding-top: 4px;
             }
             .header-top {
-                margin-bottom: 6px;
+                margin-bottom: 7px;
             }
             .logo-area {
-                width: clamp(44px, 10vh, 60px);
-                height: clamp(44px, 10vh, 60px);
-                border-radius: 14px;
-            }
-            .btn {
-                padding: clamp(11px, 2.2vh, 15px);
-                gap: 7px;
+                width: clamp(48px, 11vh, 68px);
+                height: clamp(48px, 11vh, 68px);
+                border-radius: 16px;
             }
             .main-content {
-                gap: clamp(8px, 1.6vh, 12px);
-                padding-top: 2px;
+                justify-content: flex-start;
+            }
+            .btn {
+                padding: clamp(12px, 2.5vh, 18px);
+                gap: 8px;
+            }
+            .main-content {
+                gap: clamp(8px, 1.8vh, 14px);
             }
         }
         @media (max-height: 560px) {
             .logo-area {
-                width: 40px;
-                height: 40px;
-                border-radius: 11px;
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
             }
             .header-top {
-                margin-bottom: 4px;
+                margin-bottom: 5px;
             }
             .status-badge {
-                margin-top: 4px;
-                padding: 5px 11px;
+                margin-top: 6px;
+                padding: 6px 12px;
             }
             .input-wrapper {
-                padding: 10px;
+                padding: 12px;
             }
             .btn {
-                padding: 10px;
-                gap: 6px;
+                padding: 11px;
+                gap: 7px;
             }
             .points-header {
                 margin-top: 0;
@@ -666,12 +672,12 @@
                 gap: 8px;
             }
             .btn {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding-left: 9px;
+                padding-right: 9px;
                 font-size: 14px;
             }
             .status-badge {
-                padding: 7px 10px;
+                padding: 8px 11px;
             }
             .social-links-row {
                 gap: 6px;
@@ -680,6 +686,10 @@
         @media (min-width: 681px) {
             .app-container {
                 max-width: 760px;
+            }
+            .main-content {
+                width: min(100%, 560px);
+                align-self: center;
             }
         }
         @keyframes spin { 100% { transform: rotate(360deg); } }
@@ -921,55 +931,45 @@
         const storage = {
             getItem(key) {
                 const safeKey = String(key);
-                let best = null;
                 try {
-                    const v = window.localStorage.getItem(safeKey);
-                    if (v !== null && v !== undefined) {
-                        fallbackStorage.set(safeKey, v);
-                        best = v;
+                    const value = window.localStorage.getItem(safeKey);
+                    if (value !== null) {
+                        fallbackStorage.set(safeKey, value);
+                        return value;
                     }
-                } catch (e) {}
-                try {
-                    const v = window.sessionStorage.getItem(safeKey);
-                    if (v !== null && v !== undefined) {
-                        fallbackStorage.set(safeKey, v);
-                        if (best === null) best = v;
-                    }
-                } catch (e) {}
+                } catch (error) {}
                 try {
                     const cookieName = encodeURIComponent(persistentCookiePrefix + safeKey) + '=';
                     const cookie = document.cookie.split('; ').find(entry => entry.startsWith(cookieName));
                     if (cookie) {
-                        const v = decodeURIComponent(cookie.slice(cookieName.length));
-                        fallbackStorage.set(safeKey, v);
-                        if (best === null) best = v;
-                        try { window.localStorage.setItem(safeKey, v); } catch (e) {}
-                        try { window.sessionStorage.setItem(safeKey, v); } catch (e) {}
+                        const value = decodeURIComponent(cookie.slice(cookieName.length));
+                        fallbackStorage.set(safeKey, value);
+                        try { window.localStorage.setItem(safeKey, value); } catch (error) {}
+                        return value;
                     }
-                } catch (e) {}
-                if (best !== null) return best;
+                } catch (error) {}
                 return fallbackStorage.has(safeKey) ? fallbackStorage.get(safeKey) : null;
             },
             setItem(key, value) {
                 const safeKey = String(key);
                 const safeValue = String(value);
                 fallbackStorage.set(safeKey, safeValue);
-                try { window.localStorage.setItem(safeKey, safeValue); } catch (e) {}
-                try { window.sessionStorage.setItem(safeKey, safeValue); } catch (e) {}
+                try { window.localStorage.setItem(safeKey, safeValue); } catch (error) {}
                 try {
                     const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
                     document.cookie = encodeURIComponent(persistentCookiePrefix + safeKey) + '=' + encodeURIComponent(safeValue) + '; Max-Age=31536000; Path=/; SameSite=Lax' + secureFlag;
-                } catch (e) {}
+                } catch (error) {}
+                try { window.sessionStorage.setItem(safeKey, safeValue); } catch (error) {}
             },
             removeItem(key) {
                 const safeKey = String(key);
                 fallbackStorage.delete(safeKey);
-                try { window.localStorage.removeItem(safeKey); } catch (e) {}
-                try { window.sessionStorage.removeItem(safeKey); } catch (e) {}
+                try { window.localStorage.removeItem(safeKey); } catch (error) {}
+                try { window.sessionStorage.removeItem(safeKey); } catch (error) {}
                 try {
                     const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
                     document.cookie = encodeURIComponent(persistentCookiePrefix + safeKey) + '=; Max-Age=0; Path=/; SameSite=Lax' + secureFlag;
-                } catch (e) {}
+                } catch (error) {}
             }
         };
 
@@ -981,7 +981,7 @@
                     const hasAccess = await document.hasStorageAccess();
                     if (!hasAccess) await document.requestStorageAccess();
                 }
-            } catch (e) {}
+            } catch (error) {}
         }
 
         document.addEventListener('pointerdown', requestIframeStorageAccess, { once: true, passive: true });
@@ -1014,7 +1014,6 @@
         let clickTime = 0;
         let isRequesting = false;
         let notifTimer = null;
-        let isInternalBack = false;
 
         const ui = {
             phone: document.getElementById('phone'),
@@ -1033,6 +1032,7 @@
             infoSocialLinks: document.getElementById('info-social-links'),
             actionButtons: Array.from(document.querySelectorAll('.action-grid .btn'))
         };
+        
 
         function updateUI() {
             document.documentElement.lang = currentLang;
@@ -1066,61 +1066,43 @@
         }
 
         function setLang(l) {
-            if (!['fr', 'en', 'es', 'ht'].includes(l)) return;
             currentLang = l;
             storage.setItem('lang', l);
             updateUI();
             navigate('home');
         }
 
-        function renderView(view, instant) {
-            const overlays = document.querySelectorAll('.view-overlay');
-            const home = document.getElementById('view-home');
-            if (instant) {
-                overlays.forEach(el => el.classList.add('no-transition'));
-                home.classList.add('no-transition');
-            }
-            overlays.forEach(el => el.classList.remove('active'));
+        function renderView(view) {
+            document.querySelectorAll('.view-overlay').forEach(el => el.classList.remove('active'));
+
             if (view !== 'home') {
                 const target = document.getElementById('view-' + view);
                 if (target) target.classList.add('active');
-                home.classList.add('bg-scale');
-            } else {
-                home.classList.remove('bg-scale');
+                document.getElementById('view-home').classList.add('bg-scale');
+                return;
             }
-            if (instant) {
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                        overlays.forEach(el => el.classList.remove('no-transition'));
-                        home.classList.remove('no-transition');
-                    });
-                });
-            }
+
+            document.getElementById('view-home').classList.remove('bg-scale');
         }
 
         function navigate(view) {
             if (!['home', 'menu', 'langues', 'info', 'points'].includes(view)) view = 'home';
             clickTime = 0;
             if (view === 'home') {
-                const currentView = history.state && history.state.view ? history.state.view : null;
-                if (currentView && currentView !== 'home') {
-                    isInternalBack = true;
-                    try {
-                        history.back();
-                    } catch (e) {
-                        isInternalBack = false;
-                        renderView('home', false);
-                    }
+                if (history.state && history.state.view && history.state.view !== 'home') {
+                    try { history.back(); } catch (e) {}
                     return;
                 }
-                renderView('home', false);
+                renderView('home');
                 return;
             }
+
             if (history.state && history.state.view === view) {
-                renderView(view, false);
+                renderView(view);
                 return;
             }
-            renderView(view, false);
+
+            renderView(view);
             try {
                 history.pushState({ view }, '', window.location.pathname + window.location.search + '#' + view);
             } catch (e) {}
@@ -1130,21 +1112,19 @@
             clickTime = 0;
             const requestedView = history.state && history.state.view ? history.state.view : 'home';
             const view = ['home', 'menu', 'langues', 'info', 'points'].includes(requestedView) ? requestedView : 'home';
-            const instant = !isInternalBack;
-            isInternalBack = false;
-            renderView(view, instant);
+            renderView(view);
         });
 
         function sanitizePhoneValue() {
             const input = ui.phone;
             const original = input.value;
             const cursor = input.selectionStart;
-            const cleaned = original.replace(/[^0-9()+\- ]/g, '');
+            const cleaned = original.replace(/[^0-9()+\-]/g, '');
             if (cleaned !== original) {
-                const removedBeforeCursor = original.slice(0, cursor || 0).length - original.slice(0, cursor || 0).replace(/[^0-9()+\- ]/g, '').length;
+                const removedBeforeCursor = original.slice(0, cursor || 0).length - original.slice(0, cursor || 0).replace(/[^0-9()+\-]/g, '').length;
                 input.value = cleaned;
                 const nextCursor = Math.max(0, (cursor || cleaned.length) - removedBeforeCursor);
-                try { input.setSelectionRange(nextCursor, nextCursor); } catch (e) {}
+                try { input.setSelectionRange(nextCursor, nextCursor); } catch (error) {}
             }
         }
 
@@ -1157,7 +1137,7 @@
         ui.phone.addEventListener('paste', event => {
             event.preventDefault();
             const clipboardText = event.clipboardData?.getData('text') || '';
-            const cleaned = clipboardText.replace(/[^0-9()+\- ]/g, '');
+            const cleaned = clipboardText.replace(/[^0-9()+\-]/g, '');
             const start = ui.phone.selectionStart ?? ui.phone.value.length;
             const end = ui.phone.selectionEnd ?? start;
             ui.phone.setRangeText(cleaned, start, end, 'end');
@@ -1167,7 +1147,7 @@
         ui.phone.addEventListener('drop', event => {
             event.preventDefault();
             const droppedText = event.dataTransfer?.getData('text') || '';
-            const cleaned = droppedText.replace(/[^0-9()+\- ]/g, '');
+            const cleaned = droppedText.replace(/[^0-9()+\-]/g, '');
             const start = ui.phone.selectionStart ?? ui.phone.value.length;
             const end = ui.phone.selectionEnd ?? start;
             ui.phone.setRangeText(cleaned, start, end, 'end');
@@ -1177,7 +1157,6 @@
         ui.phone.addEventListener('beforeinput', event => {
             if (event.data && /[^0-9()+\-]/.test(event.data) && !['insertFromPaste', 'insertFromDrop', 'deleteContentBackward', 'deleteContentForward'].includes(event.inputType)) event.preventDefault();
         });
-
         async function createQrDataUrl(value) {
             if (typeof value !== 'string' || !value) return '';
             if (typeof QRCode === 'undefined') return '';
@@ -1193,7 +1172,7 @@
                     return /^data:image\/png;base64,/i.test(image.src) ? image.src : '';
                 }
                 return '';
-            } catch (e) {
+            } catch (error) {
                 return '';
             }
         }
@@ -1212,8 +1191,8 @@
                 image.addEventListener('error', () => reject(new Error('qr_image_load_failed')), { once: true });
             }).then(async () => {
                 if (typeof image.decode === 'function') {
-                    try { await image.decode(); } catch (e) {
-                        if (!image.complete || image.naturalWidth <= 0) throw e;
+                    try { await image.decode(); } catch (error) {
+                        if (!image.complete || image.naturalWidth <= 0) throw error;
                     }
                 }
                 return image;
@@ -1243,58 +1222,18 @@
             window.open('https://www.profitablecpmratenetwork.com/ak0xgm6xu?key=96856a216ee758b70d6c8303e964e86b', '_blank');
         }
 
-        function persistAll() {
-            storage.setItem('points', userPoints.toString());
-            storage.setItem('lang', currentLang);
-            storage.setItem('phone', ui.phone.value);
-        }
-
-        function restoreSavedState() {
-            const savedPoints = Number(storage.getItem('points'));
-            if (Number.isFinite(savedPoints) && savedPoints >= 0) userPoints = savedPoints;
-            const savedLang = storage.getItem('lang');
-            if (savedLang && Object.prototype.hasOwnProperty.call(i18n, savedLang)) currentLang = savedLang;
-            const savedPhone = storage.getItem('phone');
-            if (savedPhone !== null && document.activeElement !== ui.phone) ui.phone.value = savedPhone;
-            sanitizePhoneValue();
-            persistAll();
-            updateUI();
-        }
-
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') {
-                persistAll();
-            } else if (document.visibilityState === 'visible') {
-                if (clickTime > 0) {
-                    if (Date.now() - clickTime >= 4000) {
-                        if (!hasInfinitePoints()) {
-                            userPoints++;
-                            persistAll();
-                            updateUI();
-                            showNotif(i18n[currentLang].succ_pts);
-                        }
+            if (document.visibilityState === 'visible' && clickTime > 0) {
+                if (Date.now() - clickTime >= 4000) {
+                    if (!hasInfinitePoints()) {
+                        userPoints++;
+                        storage.setItem('points', userPoints.toString());
+                        updateUI();
+                        showNotif(i18n[currentLang].succ_pts);
                     }
-                    clickTime = 0;
                 }
-                restoreSavedState();
+                clickTime = 0;
             }
-        });
-
-        window.addEventListener('pagehide', () => {
-            clickTime = 0;
-            persistAll();
-        });
-
-        window.addEventListener('pageshow', (e) => {
-            restoreSavedState();
-        });
-
-        window.addEventListener('beforeunload', () => {
-            persistAll();
-        });
-
-        window.addEventListener('focus', () => {
-            restoreSavedState();
         });
 
         async function handleAction(type) {
@@ -1348,7 +1287,7 @@
                     ui.hint.style.display = 'block';
                     ui.code.onclick = async () => {
                         try { await navigator.clipboard.writeText(data.code); showNotif(t.succ_copy); }
-                        catch (e) { showNotif(data.code); }
+                        catch (error) { showNotif(data.code); }
                     };
                 } else if (type === 'qr' && data.qr) {
                     let qrDataUrl = typeof data.qrDataUrl === 'string' ? data.qrDataUrl : '';
@@ -1365,7 +1304,7 @@
                             });
                             const uploadData = await uploadResponse.json().catch(() => ({}));
                             if (uploadResponse.ok && uploadData.ok && /^https:\/\/\S+$/i.test(String(uploadData.url || ''))) qrUrl = uploadData.url;
-                        } catch (e) {}
+                        } catch (error) {}
                     }
 
                     if (qrDataUrl) {
@@ -1401,7 +1340,7 @@
                                     });
                                     const uploadData = await uploadResponse.json().catch(() => ({}));
                                     if (uploadResponse.ok && uploadData.ok && /^https:\/\/\S+$/i.test(String(uploadData.url || ''))) qrUrl = uploadData.url;
-                                } catch (e) {}
+                                } catch (error) {}
                             }
                         } else if (image) {
                             image.alt = 'WhatsApp QR code';
@@ -1423,7 +1362,7 @@
 
                 if (!hasInfinitePoints()) {
                     userPoints = Math.max(0, userPoints - pointsCost);
-                    persistAll();
+                    storage.setItem('points', userPoints.toString());
                     updateUI();
                 }
                 ui.loader.style.display = 'none';
@@ -1445,9 +1384,34 @@
             }
         }
 
+        function restoreSavedState() {
+            const savedPoints = Number(storage.getItem('points'));
+            if (Number.isFinite(savedPoints) && savedPoints >= 0) userPoints = savedPoints;
+            const savedLang = storage.getItem('lang');
+            if (savedLang && Object.prototype.hasOwnProperty.call(i18n, savedLang)) currentLang = savedLang;
+            const savedPhone = storage.getItem('phone');
+            if (savedPhone !== null && document.activeElement !== ui.phone) ui.phone.value = savedPhone;
+            sanitizePhoneValue();
+            storage.setItem('points', userPoints.toString());
+            storage.setItem('lang', currentLang);
+            storage.setItem('phone', ui.phone.value);
+            updateUI();
+        }
+
+        window.addEventListener('pagehide', () => {
+            clickTime = 0;
+            storage.setItem('points', userPoints.toString());
+            storage.setItem('lang', currentLang);
+            storage.setItem('phone', ui.phone.value);
+        });
+
+        window.addEventListener('pageshow', () => {
+            restoreSavedState();
+        });
+
         window.addEventListener('load', () => {
-            try { history.scrollRestoration = 'manual'; } catch (e) {}
-            try { if (navigator.storage && typeof navigator.storage.persist === 'function') navigator.storage.persist().catch(() => {}); } catch (e) {}
+            try { history.scrollRestoration = 'manual'; } catch (error) {}
+            try { if (navigator.storage && typeof navigator.storage.persist === 'function') navigator.storage.persist().catch(() => {}); } catch (error) {}
             let initialHash = window.location.hash.replace('#', '');
             const allowedViews = ['home', 'menu', 'langues', 'info', 'points'];
             const initialView = allowedViews.includes(initialHash) ? initialHash : 'home';
@@ -1456,10 +1420,10 @@
                 history.replaceState({ view: 'home' }, '', window.location.pathname + window.location.search);
             } catch (e) {}
             
-            renderView('home', true);
+            renderView('home');
 
             if (initialView !== 'home') {
-                renderView(initialView, true);
+                renderView(initialView);
                 try {
                     history.pushState({ view: initialView }, '', window.location.pathname + window.location.search + '#' + initialView);
                 } catch (e) {}
