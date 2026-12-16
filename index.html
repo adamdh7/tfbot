@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ht" translate="no">
 <head>
@@ -22,6 +23,7 @@
     <link rel="apple-touch-icon" href="https://adamdh7.org/asset/nwa.png">
     <link rel="preload" as="image" href="https://adamdh7.org/asset/nwa.png">
     <link rel="manifest" href="/manifest.json">
+
     <style>
         * {
             box-sizing: border-box;
@@ -43,7 +45,8 @@
             overscroll-behavior: none;
             scrollbar-width: none;
         }
-        html::-webkit-scrollbar, body::-webkit-scrollbar {
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar {
             display: none;
         }
         #m-f {
@@ -91,33 +94,74 @@
             pointer-events: none;
         }
     </style>
-    <script>
-        try { window.history.scrollRestoration = 'manual'; } catch (error) {}
-        document.addEventListener('dblclick', function(event) { event.preventDefault(); });
-        document.addEventListener('contextmenu', function(event) { event.preventDefault(); });
 
-        const verRegex = /^\/[vV]=?(\d+)\/?$/;
-        if (window.location.pathname !== '/' && verRegex.test(window.location.pathname)) {
-            try { window.history.replaceState({ view: 'home' }, '', '/'); } catch (error) {}
-        } else if (window.location.pathname !== '/') {
-            try { window.history.replaceState({ view: 'home' }, '', '/'); } catch (error) {}
-        }
+    <script>
+        try {
+            window.history.scrollRestoration = 'manual';
+        } catch (error) {}
+
+        document.addEventListener('dblclick', function(event) {
+            event.preventDefault();
+        });
+
+        document.addEventListener('contextmenu', function(event) {
+            event.preventDefault();
+        });
+
+        const initialPassHash = window.location.hash.toLowerCase().includes('pwen')
+            ? '#pwen'
+            : '';
+
+        try {
+            const normalizedUrl = '/' + window.location.search + initialPassHash;
+
+            if (
+                window.location.pathname !== '/' ||
+                window.location.hash !== initialPassHash
+            ) {
+                window.history.replaceState(
+                    window.history.state,
+                    '',
+                    normalizedUrl
+                );
+            }
+        } catch (error) {}
 
         const coordinatorResolveUrl = 'https://tfbot7.onrender.com/__tfbot/router/resolve';
-        const allowedAppOrigins = [
-            'https://tf.bot.adamdh7.org',
-            'https://tfbot2.onrender.com',
-            'https://tfbot3.onrender.com',
-            'https://tfbot4.onrender.com',
-            'https://tfbot5.onrender.com',
-            'https://tfbot6.onrender.com'
-        ];
 
-        function normalizeAllowedOrigin(value) {
+        function normalizeWorkerSelection(payload) {
             try {
-                const parsed = new URL(String(value || ''));
-                const origin = parsed.origin.replace(/\/+$/, '');
-                return allowedAppOrigins.includes(origin) ? origin : '';
+                if (!payload || payload.ok !== true) return '';
+
+                const selectedUrl = String(
+                    payload.activeUrl || payload.url || ''
+                ).trim();
+
+                const selectedHost = String(
+                    payload.activeHost || payload.host || ''
+                ).trim().toLowerCase();
+
+                if (!selectedUrl || !selectedHost) return '';
+
+                const parsed = new URL(selectedUrl);
+
+                if (
+                    parsed.protocol !== 'https:' ||
+                    parsed.username ||
+                    parsed.password ||
+                    parsed.port ||
+                    parsed.search ||
+                    parsed.hash ||
+                    (parsed.pathname !== '/' && parsed.pathname !== '')
+                ) {
+                    return '';
+                }
+
+                if (parsed.hostname.toLowerCase() !== selectedHost) {
+                    return '';
+                }
+
+                return parsed.origin;
             } catch (error) {
                 return '';
             }
@@ -125,27 +169,68 @@
 
         async function resolveActiveOrigin() {
             const controller = new AbortController();
-            const timeoutId = setTimeout(function() { controller.abort(); }, 5000);
+            const timeoutId = setTimeout(function() {
+                controller.abort();
+            }, 7000);
+
             try {
-                const response = await fetch(coordinatorResolveUrl, {
+                const resolveUrl = new URL(coordinatorResolveUrl);
+                resolveUrl.searchParams.set('refresh', '1');
+                resolveUrl.searchParams.set('_', String(Date.now()));
+
+                const response = await fetch(resolveUrl.toString(), {
                     method: 'GET',
                     mode: 'cors',
                     credentials: 'omit',
+                    cache: 'no-store',
                     redirect: 'follow',
-                    headers: { 'Accept': 'application/json' },
+                    headers: {
+                        Accept: 'application/json'
+                    },
                     signal: controller.signal
                 });
-                const payload = await response.json().catch(function() { return null; });
+
+                const payload = await response.json().catch(function() {
+                    return null;
+                });
+
+                const retryAfterMs = Math.max(
+                    1200,
+                    Math.min(
+                        15000,
+                        Number(payload?.retryAfterMs) || 3500
+                    )
+                );
+
                 if (!response.ok) {
-                    const failure = new Error(String(payload?.error || 'coordinator_unavailable'));
-                    failure.retryAfterMs = Number(payload?.retryAfterMs || 5000);
+                    const failure = new Error(
+                        String(payload?.error || `coordinator_http_${response.status}`)
+                    );
+                    failure.retryAfterMs = retryAfterMs;
                     throw failure;
                 }
-                const origin = normalizeAllowedOrigin(payload && (payload.activeUrl || payload.url));
-                if (payload?.ok === true && origin && payload.workerActive === true && payload.workerState === 'active') return origin;
-                const waiting = new Error('active_worker_not_ready');
-                waiting.retryAfterMs = Number(payload?.retryAfterMs || 2500);
-                throw waiting;
+
+                const origin = normalizeWorkerSelection(payload);
+
+                if (
+                    origin &&
+                    payload.workerActive === true &&
+                    String(payload.workerState || '').toLowerCase() === 'active'
+                ) {
+                    return {
+                        origin,
+                        host: payload.activeHost || payload.host,
+                        generation: payload.generation || null,
+                        retryAfterMs
+                    };
+                }
+
+                const failure = new Error(
+                    String(payload?.error || 'active_worker_not_ready')
+                );
+
+                failure.retryAfterMs = retryAfterMs;
+                throw failure;
             } finally {
                 clearTimeout(timeoutId);
             }
@@ -154,74 +239,152 @@
         document.addEventListener('DOMContentLoaded', function() {
             const frame = document.getElementById('m-f');
             const splash = document.getElementById('frame-loading');
+
             let activeOrigin = '';
+            let activeGeneration = null;
             let frameLoaded = false;
             let activeOriginConfirmed = false;
             let resolving = false;
+            let splashVisible = true;
             let retryTimer = null;
             let loadTimer = null;
             let monitorTimer = null;
+            let frameLoadGeneration = 0;
 
-            const showSplash = function() {
+            function showSplash() {
+                if (splashVisible) return;
+
+                splashVisible = true;
                 splash.classList.remove('hidden');
                 frame.classList.remove('ready');
-            };
-
-            const revealFrame = function() {
-                if (!frameLoaded || !activeOriginConfirmed) return;
-                if (loadTimer) clearTimeout(loadTimer);
-                splash.classList.add('hidden');
-                frame.classList.add('ready');
-            };
-
-            const startFrameLoad = function(origin) {
-                activeOrigin = origin;
-                frameLoaded = false;
-                activeOriginConfirmed = false;
-                showSplash();
-                frame.classList.remove('ready');
-                const passHash = (window.location.hash && window.location.hash.includes('pwen'))
-                    ? '#pwen'
-                    : '';
-                frame.src = origin.replace(/\/+$/, '') + '/' + passHash;
-                if (loadTimer) clearTimeout(loadTimer);
-                loadTimer = setTimeout(function() {
-                    if (!frameLoaded) {
-                        frame.removeAttribute('src');
-                        showSplash();
-                        scheduleResolve(1200);
-                    }
-                }, 20000);
-            };
-
-            const applyCoordinatorSelection = function(origin) {
-                if (!origin) return;
-                if (origin !== activeOrigin || !frame.hasAttribute('src')) startFrameLoad(origin);
-                activeOriginConfirmed = true;
-                revealFrame();
-            };
-
-            function scheduleResolve(delay) {
-                if (retryTimer) clearTimeout(retryTimer);
-                retryTimer = setTimeout(function() { void resolveAndApply(); }, Math.max(250, Number(delay) || 1200));
             }
 
-            const resolveAndApply = async function() {
+            function hideSplash() {
+                if (!splashVisible) return;
+
+                splashVisible = false;
+                splash.classList.add('hidden');
+                frame.classList.add('ready');
+            }
+
+            function revealFrame() {
+                if (!frameLoaded || !activeOriginConfirmed) return;
+
+                if (loadTimer) {
+                    clearTimeout(loadTimer);
+                    loadTimer = null;
+                }
+
+                hideSplash();
+            }
+
+            function buildFrameUrl(origin) {
+                const destination = new URL('/', origin);
+
+                if (initialPassHash) {
+                    destination.hash = initialPassHash;
+                }
+
+                return destination.toString();
+            }
+
+            function startFrameLoad(origin, generation) {
+                activeOrigin = origin;
+                activeGeneration = generation || null;
+                frameLoaded = false;
+                activeOriginConfirmed = false;
+
+                showSplash();
+
+                frame.classList.remove('ready');
+
+                frameLoadGeneration++;
+
+                const currentLoadGeneration = frameLoadGeneration;
+                const destination = buildFrameUrl(origin);
+
+                if (loadTimer) {
+                    clearTimeout(loadTimer);
+                    loadTimer = null;
+                }
+
+                frame.src = destination;
+
+                loadTimer = setTimeout(function() {
+                    if (currentLoadGeneration !== frameLoadGeneration) return;
+
+                    if (!frameLoaded) {
+                        frameLoaded = false;
+                        activeOriginConfirmed = false;
+                        frame.removeAttribute('src');
+                        showSplash();
+                        scheduleResolve(1800);
+                    }
+                }, 25000);
+            }
+
+            function applyCoordinatorSelection(selection) {
+                if (!selection || !selection.origin) return;
+
+                const selectedOrigin = selection.origin;
+
+                const needsFrameLoad =
+                    selectedOrigin !== activeOrigin ||
+                    !frame.hasAttribute('src');
+
+                if (needsFrameLoad) {
+                    startFrameLoad(
+                        selectedOrigin,
+                        selection.generation
+                    );
+                } else {
+                    activeGeneration = selection.generation || activeGeneration;
+                }
+
+                activeOriginConfirmed = true;
+                revealFrame();
+            }
+
+            function scheduleResolve(delay) {
+                if (retryTimer) {
+                    clearTimeout(retryTimer);
+                    retryTimer = null;
+                }
+
+                retryTimer = setTimeout(function() {
+                    retryTimer = null;
+                    void resolveAndApply();
+                }, Math.max(1000, Number(delay) || 3500));
+            }
+
+            async function resolveAndApply() {
                 if (resolving) return;
+
                 resolving = true;
+
                 try {
-                    const selectedOrigin = await resolveActiveOrigin();
-                    applyCoordinatorSelection(selectedOrigin);
+                    const selection = await resolveActiveOrigin();
+                    applyCoordinatorSelection(selection);
                 } catch (error) {
-                    if (!frameLoaded || !activeOriginConfirmed) showSplash();
-                    scheduleResolve(error?.retryAfterMs || 2500);
+                    if (!frameLoaded || !activeOriginConfirmed) {
+                        showSplash();
+                    }
+
+                    console.warn('TFBot worker resolution:', {
+                        reason: String(error?.message || error).slice(0, 180),
+                        retryAfterMs: Number(error?.retryAfterMs) || 3500,
+                        currentWorker: activeOrigin || null
+                    });
+
+                    scheduleResolve(error?.retryAfterMs || 3500);
                 } finally {
                     resolving = false;
                 }
-            };
+            }
 
             frame.addEventListener('load', function() {
                 if (!activeOrigin || !frame.hasAttribute('src')) return;
+
                 frameLoaded = true;
                 revealFrame();
             });
@@ -229,8 +392,15 @@
             frame.addEventListener('error', function() {
                 frameLoaded = false;
                 activeOriginConfirmed = false;
+
+                if (loadTimer) {
+                    clearTimeout(loadTimer);
+                    loadTimer = null;
+                }
+
+                frame.removeAttribute('src');
                 showSplash();
-                scheduleResolve(1000);
+                scheduleResolve(1500);
             });
 
             monitorTimer = setInterval(function() {
@@ -238,14 +408,29 @@
             }, 77000);
 
             showSplash();
+
             frame.removeAttribute('src');
-            if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function() {});
+
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('/sw.js', {
+                    updateViaCache: 'none'
+                }).catch(function() {});
+            }
+
             void resolveAndApply();
         });
     </script>
 </head>
 <body>
-    <div id="frame-loading" aria-hidden="true"><img src="https://adamdh7.org/asset/nwa.png" alt="" draggable="false"></div>
-   <iframe id="m-f" title="tfbot" allow="fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture; storage-access-by-user-activation" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <div id="frame-loading" aria-hidden="true">
+        <img src="https://adamdh7.org/asset/nwa.png" alt="" draggable="false">
+    </div>
+
+    <iframe
+        id="m-f"
+        title="tfbot"
+        allow="fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture; storage-access-by-user-activation"
+        referrerpolicy="strict-origin-when-cross-origin">
+    </iframe>
 </body>
 </html>
