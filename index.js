@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.6';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.7';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.6-active-worker-pairing-and-single-group-messages';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.7-pairing-proxy-timeout-and-route-diagnostics';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2282,7 +2282,7 @@ const TFBOT_ROUTER_STATE_TTL_MS = 15000;
 const TFBOT_ROUTER_COORDINATOR_CACHE_MS = 15000;
 const TFBOT_ROUTER_ACTIVE_PROBE_MS = 15000;
 const TFBOT_WORKER_COORDINATOR_POLL_MS = Math.max(10000, Math.min(30000, Number(process.env.TFBOT_WORKER_COORDINATOR_POLL_MS || 15000)));
-const TFBOT_PAIRING_PROXY_TIMEOUT_MS = Math.max(30000, Math.min(70000, Number(process.env.TFBOT_PAIRING_PROXY_TIMEOUT_MS || 65000)));
+const TFBOT_PAIRING_PROXY_TIMEOUT_MS = Math.max(30000, Math.min(94000, Number(process.env.TFBOT_PAIRING_PROXY_TIMEOUT_MS || 93000)));
 const TFBOT_ROUTER_PROBE_TIMEOUT_MS = 4500;
 const TFBOT_ROUTER_COORDINATOR_TIMEOUT_MS = 5000;
 const TFBOT_CLUSTER_INSTANCE_ID = String(process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || `process-${process.pid}`).slice(0, 180);
@@ -9646,8 +9646,10 @@ app.use(async (req, res, next) => {
         res.setHeader('Vary', 'Origin');
         res.setHeader('X-TFBOT-Active-Domain', activeHost);
         res.setHeader('X-TFBOT-Router-Generation', String(active.generation || ''));
-        console.info('[tfbot-domain-internal-proxy]', { fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, source: active.source || 'tfbot7-memory-router' });
-        const proxied = await proxyClusterRequest(req, res, { _id: activeHost, url: activeUrl, local: false }, TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
+        const pairingProxyRequest = requestPath === '/get-code';
+        const proxyTimeoutMs = pairingProxyRequest ? TFBOT_PAIRING_PROXY_TIMEOUT_MS : TFBOT_CLUSTER_PROXY_TIMEOUT_MS;
+        console.info('[tfbot-domain-internal-proxy]', { fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, routeClass: pairingProxyRequest ? 'pairing_api' : 'general_api', timeoutMs: proxyTimeoutMs, source: active.source || 'tfbot7-memory-router' });
+        const proxied = await proxyClusterRequest(req, res, { _id: activeHost, url: activeUrl, local: false }, proxyTimeoutMs);
         if (proxied) return;
         if (!res.headersSent) return res.status(502).json({ ok: false, error: 'session_runtime', reason: 'tfbot_internal_proxy_failed', activeHost, retryable: true });
         return;
