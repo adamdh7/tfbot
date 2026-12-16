@@ -2211,9 +2211,9 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.3-stale-admin-api-and-pairing-router';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.4-pairing-proxy-and-api-errors';
 const PORT = process.env.PORT || 7000;
-const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
+const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
 const TFBOT_CLUSTER_HEALTH_PATH = '/__tfbot/cluster/health';
 const TFBOT_ROUTER_RESOLVE_PATH = '/__tfbot/router/resolve';
@@ -9636,7 +9636,7 @@ app.use(async (req, res, next) => {
         const retryAfterMs = Math.max(1000, Math.min(5000, tfbotRouterUnavailableRetryAt - Date.now() || 3000));
         res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
+        return res.status(503).json({ ok: false, error: 'session_runtime', reason: 'tfbot_active_server_unavailable', retryable: true, retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
     }
     if (requestHost !== activeHost) {
         res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -9649,10 +9649,10 @@ app.use(async (req, res, next) => {
         console.info('[tfbot-domain-internal-proxy]', { fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, source: active.source || 'tfbot7-memory-router' });
         const proxied = await proxyClusterRequest(req, res, { _id: activeHost, url: activeUrl, local: false }, TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
         if (proxied) return;
-        if (!res.headersSent) return res.status(502).json({ ok: false, error: 'tfbot_internal_proxy_failed', activeHost, retryable: true });
+        if (!res.headersSent) return res.status(502).json({ ok: false, error: 'session_runtime', reason: 'tfbot_internal_proxy_failed', activeHost, retryable: true });
         return;
     }
-    if (TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'tfbot_coordinator_has_no_bot_runtime' });
+    if (TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'session_runtime', reason: 'tfbot_coordinator_has_no_bot_runtime', retryable: true });
     if (!tfbotWorkerActive || !db || tfbotWorkerStopping) {
         if (isAdminSessionApi && !serverShuttingDown) {
             try {
@@ -9672,7 +9672,7 @@ app.use(async (req, res, next) => {
         }
         res.setHeader('Retry-After', '5');
         res.setHeader('Cache-Control', 'no-store');
-        return res.status(503).json({ ok: false, error: isAdminSessionApi ? 'tfbot_admin_active_worker_not_ready' : 'tfbot_worker_starting', state: tfbotWorkerState, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, activeHost: tfbotActiveDomainCache?.host || null, databaseReady: !!db, retryable: true, retryAfterMs: 5000 });
+        return res.status(503).json({ ok: false, error: 'session_runtime', reason: isAdminSessionApi ? 'tfbot_admin_active_worker_not_ready' : 'tfbot_worker_starting', state: tfbotWorkerState, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, activeHost: tfbotActiveDomainCache?.host || null, databaseReady: !!db, retryable: true, retryAfterMs: 5000 });
     }
     next();
 });
@@ -10646,10 +10646,10 @@ app.use((req, res, next) => {
         }
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Retry-After', '3');
-        res.status(503).json({ ok: false, error: 'pairing_worker_unavailable', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, databaseReady: !!db, activeHost: normalizeTfbotHost((TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache)?.host || '') || null, retryable: true, retryAfterMs: 3000 });
+        res.status(503).json({ ok: false, error: 'session_runtime', reason: 'pairing_worker_unavailable', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, databaseReady: !!db, activeHost: normalizeTfbotHost((TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache)?.host || '') || null, retryable: true, retryAfterMs: 3000 });
     })().catch(error => {
         console.error('[cluster-request-routing-failed]', { path: requestPath, error: error?.message || String(error) });
-        if (!res.headersSent) res.status(503).json({ ok: false, error: 'cluster_routing_unavailable', retryable: true, retryAfterMs: 3000 });
+        if (!res.headersSent) res.status(503).json({ ok: false, error: 'session_runtime', reason: 'cluster_routing_unavailable', retryable: true, retryAfterMs: 3000 });
     });
 });
 
@@ -11553,8 +11553,8 @@ app.all('/get-code', async (req, res) => {
     const method = String(body?.method || 'code').toLowerCase();
     const connectionFormat = normalizeConnectionFormat(method, 'pair');
     const autoExpire = body?.autoExpire === true || body?.autoExpire === 'true' || body?.autoExpire === 1 || body?.autoExpire === '1';
-    if (connectionFormat === 'pair' && !/^\d{8,15}$/.test(number)) return res.status(400).json({ ok: false, error: 'invalid_international_number' });
-    if (!db || TFBOT_CLUSTER_COORDINATOR_ONLY || (TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping))) return res.status(503).json({ ok: false, error: 'tfbot_worker_not_active', retryable: true });
+    if (connectionFormat === 'pair' && !/^\d{8,15}$/.test(number)) return res.status(400).json({ ok: false, error: 'invalid_number', reason: 'invalid_international_number' });
+    if (!db || TFBOT_CLUSTER_COORDINATOR_ONLY || (TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping))) return res.status(503).json({ ok: false, error: 'session_runtime', reason: 'tfbot_worker_not_active', retryable: true, workerState: tfbotWorkerState, databaseReady: !!db });
     const sId = createFreshPairingSessionId();
     pairingSessionId = sId;
     const pairingStartedAt = new Date();
@@ -11659,7 +11659,7 @@ app.all('/get-code', async (req, res) => {
         enqueuePairingHttpDiagnostic(sId, 'request-failed', { format: connectionFormat, stage: pairingStage, error: errorText.slice(0, 220), durationMs: Date.now() - requestStartedAt }, 'ERROR');
         const removal = await discardFreshPairingSession(sId, errorText).catch(cleanupError => ({ removed: false, reason: cleanupError?.message || 'fresh_pairing_cleanup_failed' }));
         console.error('[fresh-pairing-request-failed]', { sessionId: sId, format: connectionFormat, error: errorText.slice(0, 320), stage: pairingStage, newAttemptRemoved: removal?.removed === true, oldAccountSessionPreserved: true, cleanupReason: removal?.reason || null });
-        return res.status(503).json({ ok: false, error: errorText, sessionId: sId, format: connectionFormat, fresh: true, retryable: true, oldSessionPreserved: true, newAttemptRemoved: removal?.removed === true });
+        return res.status(503).json({ ok: false, error: connectionFormat === 'qr' ? 'qr_render_failed' : 'pair_error', reason: errorText.slice(0, 220), sessionId: sId, format: connectionFormat, fresh: true, retryable: true, oldSessionPreserved: true, newAttemptRemoved: removal?.removed === true });
     }
 });
 
