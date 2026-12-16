@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.7';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.8';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.7-pairing-proxy-timeout-and-route-diagnostics';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.8-pairing-fresh-selection-and-proxy-diagnostics';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -9608,14 +9608,50 @@ app.use(async (req, res, next) => {
     if (requestPath === '/ok' || requestPath === TFBOT_CLUSTER_HEALTH_PATH || requestPath === TFBOT_ROUTER_OK_PATH || requestPath === TFBOT_ROUTER_RESOLVE_PATH || requestPath === TFBOT_WORKER_CONTROL_PATH || requestPath === TFBOT_WORKER_POLL_PATH || requestPath === TFBOT_WORKER_FAILURE_PATH || requestPath.startsWith('/__tfbot/router/')) return next();
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
     const proxyAuthPath = normalizeTfbotRequestPath(req.path || '/').replace(/\/+$/, '') || '/';
-    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/list2' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
+    const isPairingRoute = proxyAuthPath === '/get-code';
+    const pairingRouteRequestId = isPairingRoute ? String(req.get('X-TFBOT-Pairing-Request-Id') || crypto.randomUUID()).slice(0, 120) : '';
+    const sameOriginFrontendApiRequest = isSameOriginFrontendApiRequest(req);
+    if (isPairingRoute) {
+        req.headers['x-tfbot-pairing-request-id'] = pairingRouteRequestId;
+        res.setHeader('X-TFBOT-Pairing-Request-Id', pairingRouteRequestId);
+    }
+    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/list2' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && sameOriginFrontendApiRequest || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
     if (!proxyPathIsPublic && !isAuthorizedAdmin(req)) {
+        if (isPairingRoute) console.warn('[tfbot-pairing-route-rejected-before-routing]', { requestId: pairingRouteRequestId, requestHost, origin: String(req.get('origin') || '').slice(0, 180) || null, referer: String(req.get('referer') || '').slice(0, 220) || null, sameOriginAccepted: sameOriginFrontendApiRequest, clusterHop: isValidClusterHop(req), reason: 'pairing_request_not_authorized_by_public_origin_rule' });
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
         return res.status(401).type('application/json').send(JSON.stringify({ ok: false, error: 'token_required' }));
     }
     let active = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache;
     let activeHost = normalizeTfbotHost(active?.host || '');
     let activeUrl = String(active?.url || '').replace(/\/+$/, '');
+    if (isPairingRoute && !serverShuttingDown) {
+        const refreshStartedAt = Date.now();
+        let selectionRefreshSucceeded = false;
+        let selectionRefreshError = null;
+        try {
+            if (TFBOT_CLUSTER_COORDINATOR_ONLY) {
+                const refreshedSelection = await refreshTfbotActiveDomain(true);
+                selectionRefreshSucceeded = !!normalizeTfbotHost(refreshedSelection?.host || '');
+            } else {
+                selectionRefreshSucceeded = await pollTfbotCoordinatorSelection();
+            }
+        } catch (error) {
+            selectionRefreshError = String(error?.message || error).slice(0, 180);
+        }
+        active = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache;
+        activeHost = normalizeTfbotHost(active?.host || '');
+        activeUrl = String(active?.url || (activeHost ? TFBOT_ROUTER_DOMAIN_BY_HOST.get(activeHost)?.url : '') || '').replace(/\/+$/, '');
+        const selectionCheckedAt = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionAt : tfbotActiveDomainCacheAt;
+        const selectionAgeMs = selectionCheckedAt ? Math.max(0, Date.now() - selectionCheckedAt) : null;
+        const maximumStaleSelectionAgeMs = Math.max(30000, TFBOT_WORKER_COORDINATOR_POLL_MS * 2);
+        const staleSelectionUsable = !selectionRefreshSucceeded && !!activeHost && !!activeUrl && selectionAgeMs !== null && selectionAgeMs <= maximumStaleSelectionAgeMs;
+        console.info('[tfbot-pairing-route-selection]', { requestId: pairingRouteRequestId, requestHost, originHost: (() => { try { return new URL(String(req.get('origin') || req.get('referer') || '')).host.toLowerCase(); } catch (error) { return null; } })(), coordinator: TFBOT_COORDINATOR_HOST, localInstanceHost: TFBOT_CLUSTER_INSTANCE_HOST || null, selectedHost: activeHost || null, selectedGeneration: active?.generation || null, selectionSource: active?.source || null, selectionRefreshSucceeded, staleSelectionUsed: staleSelectionUsable, selectionAgeMs, refreshDurationMs: Date.now() - refreshStartedAt, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, databaseReady: !!db, refreshError: selectionRefreshError });
+        if ((!activeHost || !activeUrl || !TFBOT_ROUTER_DOMAIN_BY_HOST.has(activeHost)) || (!selectionRefreshSucceeded && !staleSelectionUsable)) {
+            res.setHeader('Cache-Control', 'no-store, max-age=0');
+            res.setHeader('Retry-After', '3');
+            return res.status(503).json({ ok: false, error: 'session_runtime', reason: 'pairing_coordinator_selection_unavailable', requestId: pairingRouteRequestId, coordinator: TFBOT_COORDINATOR_HOST, requestHost, activeHost: activeHost || null, selectionAgeMs, selectionRefreshSucceeded, refreshError: selectionRefreshError, retryable: true, retryAfterMs: 3000 });
+        }
+    }
     if ((!TFBOT_ROUTER_DOMAIN_BY_HOST.has(activeHost) || !activeUrl) && Date.now() >= tfbotRouterUnavailableRetryAt) {
         tfbotRouterUnavailableRetryAt = Date.now() + 3000;
         if (TFBOT_CLUSTER_COORDINATOR_ONLY) {
@@ -9648,14 +9684,17 @@ app.use(async (req, res, next) => {
         res.setHeader('X-TFBOT-Router-Generation', String(active.generation || ''));
         const pairingProxyRequest = requestPath === '/get-code';
         const proxyTimeoutMs = pairingProxyRequest ? TFBOT_PAIRING_PROXY_TIMEOUT_MS : TFBOT_CLUSTER_PROXY_TIMEOUT_MS;
-        console.info('[tfbot-domain-internal-proxy]', { fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, routeClass: pairingProxyRequest ? 'pairing_api' : 'general_api', timeoutMs: proxyTimeoutMs, source: active.source || 'tfbot7-memory-router' });
+        console.info('[tfbot-domain-internal-proxy]', { requestId: pairingRouteRequestId || null, fromHost: requestHost, toHost: activeHost, path: requestPath, method: req.method, routeClass: pairingProxyRequest ? 'pairing_api' : 'general_api', timeoutMs: proxyTimeoutMs, selectionGeneration: active.generation || null, selectionSource: active.source || 'tfbot7-memory-router' });
+        if (pairingProxyRequest) console.info('[tfbot-pairing-route-forward-start]', { requestId: pairingRouteRequestId, fromHost: requestHost, toHost: activeHost, method: req.method, selectionGeneration: active.generation || null, timeoutMs: proxyTimeoutMs, bodyParsed: !!req.body, bodyKeys: req.body && typeof req.body === 'object' ? Object.keys(req.body).slice(0, 8) : [] });
         const proxied = await proxyClusterRequest(req, res, { _id: activeHost, url: activeUrl, local: false }, proxyTimeoutMs);
         if (proxied) return;
-        if (!res.headersSent) return res.status(502).json({ ok: false, error: 'session_runtime', reason: 'tfbot_internal_proxy_failed', activeHost, retryable: true });
+        if (pairingProxyRequest) console.error('[tfbot-pairing-route-forward-failed]', { requestId: pairingRouteRequestId, fromHost: requestHost, toHost: activeHost, selectionGeneration: active.generation || null, timeoutMs: proxyTimeoutMs, responseHeadersSent: res.headersSent });
+        if (!res.headersSent) return res.status(502).json({ ok: false, error: 'session_runtime', reason: 'tfbot_internal_proxy_failed', requestId: pairingRouteRequestId || null, activeHost, retryable: true });
         return;
     }
-    if (TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'session_runtime', reason: 'tfbot_coordinator_has_no_bot_runtime', retryable: true });
+    if (TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'session_runtime', reason: isPairingRoute ? 'pairing_request_reached_coordinator_without_serving_worker' : 'tfbot_coordinator_has_no_bot_runtime', requestId: pairingRouteRequestId || null, retryable: true });
     if (!tfbotWorkerActive || !db || tfbotWorkerStopping) {
+        if (isPairingRoute) console.error('[tfbot-pairing-selected-worker-not-ready]', { requestId: pairingRouteRequestId, requestHost, selectedHost: activeHost, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, databaseReady: !!db, selectionGeneration: active?.generation || null });
         if (isAdminSessionApi && !serverShuttingDown) {
             try {
                 await pollTfbotCoordinatorSelection();
@@ -9674,7 +9713,7 @@ app.use(async (req, res, next) => {
         }
         res.setHeader('Retry-After', '5');
         res.setHeader('Cache-Control', 'no-store');
-        return res.status(503).json({ ok: false, error: 'session_runtime', reason: isAdminSessionApi ? 'tfbot_admin_active_worker_not_ready' : 'tfbot_worker_starting', state: tfbotWorkerState, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, activeHost: tfbotActiveDomainCache?.host || null, databaseReady: !!db, retryable: true, retryAfterMs: 5000 });
+        return res.status(503).json({ ok: false, error: 'session_runtime', reason: isPairingRoute ? 'pairing_selected_worker_not_ready' : isAdminSessionApi ? 'tfbot_admin_active_worker_not_ready' : 'tfbot_worker_starting', requestId: pairingRouteRequestId || null, state: tfbotWorkerState, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, activeHost: tfbotActiveDomainCache?.host || null, databaseReady: !!db, retryable: true, retryAfterMs: isPairingRoute ? 3000 : 5000 });
     }
     next();
 });
@@ -10505,7 +10544,7 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
         'X-TFBOT-Origin-Instance': TFBOT_CLUSTER_INSTANCE_ID,
         'Accept': String(req.get('Accept') || 'application/json')
     };
-    const forwardedHeaders = ['Accept-Language', 'Accept-Encoding', 'Cache-Control', 'If-None-Match', 'If-Modified-Since', 'If-Match', 'If-Range', 'Range', 'Origin', 'Referer', 'User-Agent', 'Cookie', 'X-Request-Id', 'X-Stream-Id', 'X-API-Key', 'X-API-Token'];
+    const forwardedHeaders = ['Accept-Language', 'Accept-Encoding', 'Cache-Control', 'If-None-Match', 'If-Modified-Since', 'If-Match', 'If-Range', 'Range', 'Origin', 'Referer', 'User-Agent', 'Cookie', 'X-Request-Id', 'X-Stream-Id', 'X-TFBOT-Pairing-Request-Id', 'X-API-Key', 'X-API-Token'];
     for (const name of forwardedHeaders) {
         const value = req.get(name);
         if (value) headers[name] = value;
@@ -10562,10 +10601,10 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
         res.removeHeader('Content-Encoding');
         const upstreamBytes = Number(response.headers.get('content-length') || 0);
         await pipeline(Readable.fromWeb(response.body), res);
-        console.info('[cluster-request-proxied]', { path: String(req.path || '/'), method: req.method, targetInstanceId: instance._id, responseStatus: response.status, responseBytes: upstreamBytes || null, streamed: true });
+        console.info('[cluster-request-proxied]', { requestId: String(req.get('X-TFBOT-Pairing-Request-Id') || '') || null, path: String(req.path || '/'), method: req.method, targetInstanceId: instance._id, responseStatus: response.status, responseContentType: response.headers.get('content-type') || null, responseBytes: upstreamBytes || null, streamed: true });
         return true;
     } catch (error) {
-        console.warn('[cluster-proxy-failed]', { targetInstanceId: instance?._id || null, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 160), action: 'try_next_healthy_instance' });
+        console.warn('[cluster-proxy-failed]', { requestId: String(req.get('X-TFBOT-Pairing-Request-Id') || '') || null, path: String(req.path || '/'), method: req.method, targetInstanceId: instance?._id || null, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 160), action: 'try_next_healthy_instance' });
         return false;
     } finally {
         if (timer) clearTimeout(timer);
@@ -11552,7 +11591,7 @@ app.all('/get-code', async (req, res) => {
     });
     let pairingOriginHost = null;
     try { pairingOriginHost = new URL(String(req.get('origin') || req.get('referer') || '')).host.toLowerCase(); } catch (error) {}
-    enqueuePairingHttpDiagnostic('', 'http-request-received', { method: req.method, requestHost: String(req.get('host') || '').toLowerCase(), originHost: pairingOriginHost, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, coordinatorOnly: TFBOT_CLUSTER_COORDINATOR_ONLY, databaseReady: !!db, contentType: String(req.get('content-type') || '') });
+    enqueuePairingHttpDiagnostic('', 'http-request-received', { requestId: String(req.get('X-TFBOT-Pairing-Request-Id') || '') || null, clusterHop: isValidClusterHop(req), originInstance: String(req.get('X-TFBOT-Origin-Instance') || '') || null, method: req.method, requestHost: String(req.get('host') || '').toLowerCase(), originHost: pairingOriginHost, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, coordinatorOnly: TFBOT_CLUSTER_COORDINATOR_ONLY, databaseReady: !!db, contentType: String(req.get('content-type') || '') });
     const body = req.method === 'GET' ? req.query : req.body;
     const number = normalizePairingPhoneNumber(body?.number || body?.phone || body?.jid || body?.msisdn || '');
     const method = String(body?.method || 'code').toLowerCase();
