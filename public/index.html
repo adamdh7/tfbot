@@ -1,36 +1,7 @@
 <!DOCTYPE html>
-<html lang="ht" translate="no">
-<head>
-    <script>
-        try {
-            const isAllowedHost = window.location.hostname === 'bot.adamdh7.org';
-            const inIframe = window.self !== window.top;
-            if (!isAllowedHost && !inIframe) {
-                document.documentElement.innerHTML = '<head><title></title></head><body style="background-color: white; margin: 0;"></body>';
-                window.stop();
-            }
-        } catch (e) {
-            document.documentElement.innerHTML = '<head><title></title></head><body style="background-color: white; margin: 0;"></body>';
-            window.stop();
-        }
-    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#000000">
-    <meta name="description" content="Bot (tfbot) pèmèt de connecter un appareil à WhatsApp à l’aide d’un code de paire ou d’un QR code, avec une interface adaptée aux mobiles.">
-    <meta name="robots" content="index, follow, max-image-preview:large">
-    <meta name="author" content="Adam D’H7">
-    <meta name="application-name" content="Bot (tfbot)">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="Bot (tfbot) — Connexion WhatsApp">
-    <meta property="og:description" content="Connectez un appareil à WhatsApp avec un code de paire ou un QR code.">
-    <meta property="og:url" content="https://bot.adamdh7.org/">
-    <meta property="og:site_name" content="Bot (tfbot)">
-    <meta name="twitter:card" content="summary">
-    <link rel="canonical" href="https://bot.adamdh7.org/">
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Bot (tfbot)","url":"https://bot.adamdh7.org/","description":"Interface web permettant de connecter un appareil à WhatsApp avec un code de paire ou un QR code.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","inLanguage":["fr","en","es","ht"]}</script>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
@@ -768,7 +739,7 @@
         <button class="lang-btn" onclick="setLang('fr')">Français</button>
         <button class="lang-btn" onclick="setLang('en')">English</button>
         <button class="lang-btn" onclick="setLang('es')">Español</button>
-        <button class="lang-btn" onclick="setLang('ht')">Kreyòl Ayisyen</button>
+        <button class="lang-btn" onclick="setLang('ht')">Ayisyen</button>
     </div>
 
     <div class="view-overlay" id="view-info" tabindex="0">
