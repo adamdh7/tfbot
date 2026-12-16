@@ -8,9 +8,9 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.2';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.3';
 let tfbotBaileysSocketVersionCache = null;
-const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)-2026-10-30')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
+const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
     const date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime())) return null;
@@ -699,24 +699,12 @@ if (__tfbotCachedResendMessage && typeof __tfbotCachedResendMessage === 'object'
 }
 
 function applyBaileysPerChatInboundProcessingPatch() {
-    const marker = '__tfbotPerChatInboundProcessingV124';
-    const previousMarkers = ['__tfbotPerChatInboundProcessingV123', '__tfbotPerChatInboundProcessingV122', '__tfbotPerChatInboundProcessingV121', '__tfbotPerChatInboundProcessingV119'];
+    const marker = '__tfbotPerChatInboundProcessingV123';
+    const previousMarkers = ['__tfbotPerChatInboundProcessingV122', '__tfbotPerChatInboundProcessingV121', '__tfbotPerChatInboundProcessingV119'];
     const helper = `
 \tconst ${marker} = true;
 \tconst __tfbotInboundChatQueues = new Map();
 \tconst __tfbotInboundReceiptQueues = new Map();
-\tconst __tfbotInboundChatQueueDepth = new Map();
-\tconst __tfbotInboundReceiptQueueDepth = new Map();
-\tconst __tfbotGetInboundQueueState = () => {
-\t\tconst total = depthMap => [...depthMap.values()].reduce((sum, value) => sum + Number(value || 0), 0);
-\t\tconst maximum = depthMap => [...depthMap.values()].reduce((max, value) => Math.max(max, Number(value || 0)), 0);
-\t\treturn { activeChatPartitions: __tfbotInboundChatQueues.size, pendingChatOperations: total(__tfbotInboundChatQueueDepth), maximumChatQueueDepth: maximum(__tfbotInboundChatQueueDepth), activeReceiptPartitions: __tfbotInboundReceiptQueues.size, pendingReceiptOperations: total(__tfbotInboundReceiptQueueDepth), maximumReceiptQueueDepth: maximum(__tfbotInboundReceiptQueueDepth) };
-\t};
-\ttry {
-\t\tif (authState?.keys && typeof authState.keys === 'object') authState.keys.getTfbotInboundQueueState = __tfbotGetInboundQueueState;
-\t} catch (monitorError) {
-\t\tlogger.warn({ errorName: monitorError?.name || 'Error', error: String(monitorError?.message || monitorError).slice(0, 180) }, 'tfbot inbound queue monitor could not attach to signal key store');
-\t}
 \tconst __tfbotInboundChatKeyForNode = node => {
 \t\tconst rawChat = String(node?.attrs?.from || node?.attrs?.recipient || node?.attrs?.participant || 'unknown').trim().toLowerCase();
 \t\tconst isGroup = /@g\\.us$/i.test(rawChat);
@@ -733,30 +721,21 @@ function applyBaileysPerChatInboundProcessingPatch() {
 \t};
 \tconst __tfbotRunInboundQueue = async (queueMap, key, node, operation, queueType) => {
 \t\tconst enqueuedAt = Date.now();
-\t\tconst depthMap = queueType === 'chat' ? __tfbotInboundChatQueueDepth : __tfbotInboundReceiptQueueDepth;
-\t\tdepthMap.set(key, Number(depthMap.get(key) || 0) + 1);
 \t\tconst previous = queueMap.get(key) || Promise.resolve();
 \t\tlet release;
 \t\tconst gate = new Promise(resolve => { release = resolve; });
 \t\tconst current = previous.catch(() => {}).then(() => gate);
 \t\tqueueMap.set(key, current);
+\t\tawait previous.catch(() => {});
+\t\tconst queueWaitMs = Date.now() - enqueuedAt;
+\t\tif (queueWaitMs >= 150) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueWaitMs }, 'tfbot inbound partition queue wait');
+\t\tconst startedAt = Date.now();
 \t\ttry {
-\t\t\tawait previous.catch(() => {});
-\t\t\tconst queueWaitMs = Date.now() - enqueuedAt;
-\t\t\tconst queueDepth = Number(depthMap.get(key) || 1);
-\t\t\tif (queueDepth > 1 || queueWaitMs >= 150) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueDepth, queueWaitMs, groupQueue: queueType === 'chat' && String(node?.attrs?.from || '').endsWith('@g.us') }, 'tfbot inbound partition queued');
-\t\t\tconst startedAt = Date.now();
-\t\t\ttry {
-\t\t\t\treturn await operation();
-\t\t\t} finally {
-\t\t\t\tconst holdMs = Date.now() - startedAt;
-\t\t\t\tif (holdMs >= 1000) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueHoldMs: holdMs }, 'tfbot inbound partition queue held');
-\t\t\t}
+\t\t\treturn await operation();
 \t\t} finally {
+\t\t\tconst holdMs = Date.now() - startedAt;
+\t\t\tif (holdMs >= 1000) logger.warn({ messageId: node?.attrs?.id || null, nodeType: node?.tag || 'unknown', queueType, queueHoldMs: holdMs }, 'tfbot inbound partition queue held');
 \t\t\trelease();
-\t\t\tconst remainingDepth = Math.max(0, Number(depthMap.get(key) || 1) - 1);
-\t\t\tif (remainingDepth > 0) depthMap.set(key, remainingDepth);
-\t\t\telse depthMap.delete(key);
 \t\t\tif (queueMap.get(key) === current) queueMap.delete(key);
 \t\t}
 \t};
@@ -792,7 +771,7 @@ function applyBaileysPerChatInboundProcessingPatch() {
         const filePath = candidates.find(candidate => fs.existsSync(candidate));
         if (!filePath) return { applied: false, reason: 'messages_recv_module_not_found' };
         let source = fs.readFileSync(filePath, 'utf8');
-        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, inboundQueueDepthMonitoring: true, signalKeyStoreQueueMonitorAttached: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
+        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
         const previousMarker = previousMarkers.find(value => source.includes(`const ${value} = true;`)) || '';
         const upgradePreviousPatch = !!previousMarker;
         if (upgradePreviousPatch) {
@@ -905,7 +884,7 @@ function applyBaileysPerChatInboundProcessingPatch() {
         const receiptFunction = source.slice(source.indexOf('const handleReceipt'), source.indexOf('const handleNotification'));
         if (!source.includes(marker) || inboundLockCalls !== 2 || perChatCalls !== 2 || receiptQueueCalls !== 1 || globalMutexCalls !== 1 || !source.includes('sendMessagesAgain(') || !receiptFunction.includes('__tfbotWithInboundReceiptMutex') || !source.includes('totalBeforeUpsertMs') || !source.includes('globalProcessingMutexWaitMs') || !source.includes('globalProcessingMutexHoldMs')) return { applied: false, reason: 'per_chat_receipt_isolation_patch_verification_failed', file: path.basename(filePath), inboundLockCalls, perChatCalls, receiptQueueCalls, globalMutexCalls };
         fs.writeFileSync(filePath, source, 'utf8');
-        return { applied: true, alreadyApplied: false, upgradedPreviousPatch: upgradePreviousPatch, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, inboundQueueDepthMonitoring: true, signalKeyStoreQueueMonitorAttached: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
+        return { applied: true, alreadyApplied: false, upgradedPreviousPatch: upgradePreviousPatch, file: path.basename(filePath), perChatSignalDecryption: true, groupMessagesPartitionedBySender: true, receiptsSerializedPerMessage: true, notificationsSerializedPerChat: true, globalMutexLimitedToEventPublication: true, independentChatsCanDecryptConcurrently: true, selfChatAliasesShareInboundQueue: true, slowDecryptTiming: true, slowQueueTiming: true, slowReceiptQueueTiming: true, slowGlobalMutexTiming: true };
     } catch (error) {
         return { applied: false, reason: String(error?.message || error).slice(0, 180) };
     }
@@ -2232,9 +2211,9 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v235.2-authenticated-coordinator-poll-live-socket-group-queues';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.3-stale-admin-api-and-pairing-router';
 const PORT = process.env.PORT || 7000;
-const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim() || 'tfbot';
+const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
 const TFBOT_CLUSTER_HEALTH_PATH = '/__tfbot/cluster/health';
 const TFBOT_ROUTER_RESOLVE_PATH = '/__tfbot/router/resolve';
@@ -2275,30 +2254,19 @@ function normalizeTfbotRequestUrl(value) {
     return `${normalizeTfbotRequestPath(pathname)}${query}`;
 }
 function detectTfbotRuntimeHost() {
-    const requestedRole = String(process.env.TFBOT_CLUSTER_ROLE || '').trim().toLowerCase();
-    if (requestedRole === 'coordinator' || String(process.env.TFBOT_CLUSTER_COORDINATOR_ONLY || '').trim().toLowerCase() === 'true') return TFBOT_COORDINATOR_HOST;
-    const explicitHost = normalizeTfbotHost(process.env.TFBOT_CLUSTER_INSTANCE_HOST || process.env.TFBOT_INSTANCE_URL || '');
-    if (explicitHost === 'tfbot7') return TFBOT_COORDINATOR_HOST;
-    if (/^tfbot[3-6]$/.test(explicitHost)) return `${explicitHost}.onrender.com`;
-    if (TFBOT_ROUTER_DOMAIN_BY_HOST.has(explicitHost) || explicitHost === TFBOT_COORDINATOR_HOST) return explicitHost;
     const externalHost = normalizeTfbotHost(process.env.RENDER_EXTERNAL_HOSTNAME || '');
     if (TFBOT_ROUTER_DOMAIN_BY_HOST.has(externalHost) || externalHost === TFBOT_COORDINATOR_HOST) return externalHost;
-    let externalUrlHost = '';
-    try { externalUrlHost = normalizeTfbotHost(new URL(String(process.env.RENDER_EXTERNAL_URL || '')).hostname); } catch (error) {}
-    if (TFBOT_ROUTER_DOMAIN_BY_HOST.has(externalUrlHost) || externalUrlHost === TFBOT_COORDINATOR_HOST) return externalUrlHost;
     const serviceName = String(process.env.RENDER_SERVICE_NAME || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     const serviceNumber = serviceName.match(/tfbot[-_]?([3-7])(?:$|[-_])/i) || serviceName.match(/^tfbot([3-7])$/i);
-    if (serviceNumber) return Number(serviceNumber[1]) === 7 ? TFBOT_COORDINATOR_HOST : `tfbot${serviceNumber[1]}.onrender.com`;
+    if (serviceNumber) return `tfbot${serviceNumber[1]}.onrender.com`;
+    if (/tfbot/.test(serviceName)) return TFBOT_PRIMARY_DOMAIN.host;
     const legacyHost = normalizeTfbotHost(process.env.TFBOT_INSTANCE_URL || '');
-    if (legacyHost === 'tfbot7') return TFBOT_COORDINATOR_HOST;
-    if (/^tfbot[3-6]$/.test(legacyHost)) return `${legacyHost}.onrender.com`;
     if (TFBOT_ROUTER_DOMAIN_BY_HOST.has(legacyHost) || legacyHost === TFBOT_COORDINATOR_HOST) return legacyHost;
     if (String(process.env.RENDER || '').toLowerCase() === 'true' && externalHost) return TFBOT_PRIMARY_DOMAIN.host;
-    if (String(process.env.RENDER || '').toLowerCase() === 'true' && externalUrlHost) return TFBOT_PRIMARY_DOMAIN.host;
     return '';
 }
 const TFBOT_CLUSTER_INSTANCE_HOST = detectTfbotRuntimeHost();
-const TFBOT_CLUSTER_COORDINATOR_ONLY = TFBOT_CLUSTER_INSTANCE_HOST === TFBOT_COORDINATOR_HOST || String(process.env.TFBOT_CLUSTER_ROLE || '').trim().toLowerCase() === 'coordinator' || String(process.env.TFBOT_CLUSTER_COORDINATOR_ONLY || '').trim().toLowerCase() === 'true';
+const TFBOT_CLUSTER_COORDINATOR_ONLY = TFBOT_CLUSTER_INSTANCE_HOST === TFBOT_COORDINATOR_HOST;
 const TFBOT_CLUSTER_COORDINATOR_URL = `https://${TFBOT_COORDINATOR_HOST}`;
 const TFBOT_CLUSTER_INSTANCE_URL = TFBOT_CLUSTER_INSTANCE_HOST ? `https://${TFBOT_CLUSTER_INSTANCE_HOST}` : '';
 const TFBOT_CLUSTER_LEASE_MS = Math.max(90000, Math.min(240000, Number(process.env.TFBOT_CLUSTER_LEASE_MS || 180000)));
@@ -2319,7 +2287,7 @@ const TFBOT_ROUTER_PROBE_TIMEOUT_MS = 4500;
 const TFBOT_ROUTER_COORDINATOR_TIMEOUT_MS = 5000;
 const TFBOT_CLUSTER_INSTANCE_ID = String(process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || `process-${process.pid}`).slice(0, 180);
 const TFBOT_CLUSTER_ENABLED = !!(TFBOT_CLUSTER_TOKEN && TFBOT_CLUSTER_INSTANCE_URL);
-const TFBOT_CLUSTER_TOKEN_MISSING = !!(TFBOT_CLUSTER_INSTANCE_HOST && !TFBOT_CLUSTER_TOKEN);
+if (TFBOT_CLUSTER_INSTANCE_HOST && !TFBOT_CLUSTER_TOKEN) throw new Error('TFBOT_CLUSTER_TOKEN is required for the TFBot Render cluster');
 let clusterInFlightRequests = 0;
 let clusterRegistrationAt = 0;
 let clusterRegistrationPromise = null;
@@ -2355,7 +2323,6 @@ let tfbotCoordinatorPublicRefreshAt = 0;
 let tfbotCoordinatorResolveProbeAt = 0;
 let tfbotRouterUnavailableRetryAt = 0;
 let tfbotCoordinatorStorageReady = false;
-let tfbotWorkerLastCoordinatorPoll = null;
 const BOT_TIME_ZONE = process.env.BOT_TIME_ZONE || 'America/Port-au-Prince';
 const AI_MAX_INPUT_CHARS = Math.max(1000, Number(process.env.AI_MAX_INPUT_CHARS || 12000));
 const SEARCH_QUERY_MAX_CHARS = Math.max(200, Number(process.env.SEARCH_QUERY_MAX_CHARS || 1200));
@@ -2775,7 +2742,6 @@ function scheduleSessionOpenReadinessRetry(sessionId, sock, delayMs = SESSION_OP
 }
 const sessionOwnersCache = new Map();
 const processedLocalCache = new Set();
-let isPurging = false;
 let expiredSessionCleanupPromise = null;
 
 const messageQueues = new WeakMap();
@@ -2824,37 +2790,13 @@ function beginSessionInboundUpsert(sessionId) {
 
 async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_WORKER_COMMAND_DRAIN_TIMEOUT_MS) {
     const id = String(sessionId || '').trim();
-    if (!id) return { drained: true, activeUpserts: 0, activeCommands: 0, pendingCommands: 0, dispatchPending: 0, quotedPersistencePending: 0, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, elapsedMs: 0 };
+    if (!id) return { drained: true, activeUpserts: 0, activeCommands: 0, pendingCommands: 0, dispatchPending: 0, quotedPersistencePending: 0, elapsedMs: 0 };
     const prefix = `quoted:${id}:`;
     const startedAt = Date.now();
     const deadline = startedAt + Math.max(1000, Number(timeoutMs) || TFBOT_WORKER_COMMAND_DRAIN_TIMEOUT_MS);
     let idleSince = 0;
     let lastLogAt = 0;
-    let monitorWarningLogged = false;
     let lastState = null;
-    const readBaileysInboundState = () => {
-        const runtime = activeSessions.get(id);
-        const socketPresent = !!runtime?.sock;
-        const getter = runtime?.authState?.getBaileysInboundQueueState;
-        if (!socketPresent) return { baileysMonitorRequired: false, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: null };
-        if (typeof getter !== 'function') return { baileysMonitorRequired: true, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: 'baileys_inbound_queue_monitor_unavailable' };
-        try {
-            const state = getter.call(runtime.authState) || {};
-            return {
-                baileysMonitorRequired: true,
-                baileysMonitorAvailable: true,
-                activeBaileysChatPartitions: Number(state.activeChatPartitions || 0),
-                pendingBaileysChatOperations: Number(state.pendingChatOperations || 0),
-                maximumBaileysChatQueueDepth: Number(state.maximumChatQueueDepth || 0),
-                activeBaileysReceiptPartitions: Number(state.activeReceiptPartitions || 0),
-                pendingBaileysReceiptOperations: Number(state.pendingReceiptOperations || 0),
-                maximumBaileysReceiptQueueDepth: Number(state.maximumReceiptQueueDepth || 0),
-                baileysMonitorError: null
-            };
-        } catch (error) {
-            return { baileysMonitorRequired: true, baileysMonitorAvailable: false, activeBaileysChatPartitions: 0, pendingBaileysChatOperations: 0, activeBaileysReceiptPartitions: 0, pendingBaileysReceiptOperations: 0, baileysMonitorError: String(error?.message || error).slice(0, 180) };
-        }
-    };
     while (Date.now() < deadline) {
         const upsertState = sessionInboundUpsertActivity.get(id);
         const activeUpserts = Number(upsertState?.active || 0);
@@ -2865,16 +2807,8 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
         const readyCommands = Number(queue?.ready?.length || 0);
         const dispatchPending = Number(inboundMessagePreDispatchCounts.get(id) || 0);
         const quotedPersistencePending = [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0);
-        const baileysState = readBaileysInboundState();
-        const pendingBaileysOperations = baileysState.pendingBaileysChatOperations + baileysState.pendingBaileysReceiptOperations;
-        const activeBaileysPartitions = baileysState.activeBaileysChatPartitions + baileysState.activeBaileysReceiptPartitions;
-        const baileysQueuesIdle = !baileysState.baileysMonitorRequired || !baileysState.baileysMonitorAvailable || pendingBaileysOperations === 0 && activeBaileysPartitions === 0;
-        if (baileysState.baileysMonitorRequired && !baileysState.baileysMonitorAvailable && !monitorWarningLogged) {
-            monitorWarningLogged = true;
-            console.warn('[tfbot-baileys-inbound-monitor-fallback]', { sessionId: id, error: baileysState.baileysMonitorError, action: 'use_existing_upsert_command_and_signal_transaction_drain_without_blocking_the_worker_forever' });
-        }
-        const idle = activeUpserts === 0 && activeCommands === 0 && pendingCommands === 0 && readyCommands === 0 && dispatchPending === 0 && quotedPersistencePending === 0 && baileysQueuesIdle;
-        lastState = { activeUpserts, activeCommands, activeCommandSlots, pendingCommands, readyCommands, dispatchPending, quotedPersistencePending, ...baileysState };
+        const idle = activeUpserts === 0 && activeCommands === 0 && pendingCommands === 0 && readyCommands === 0 && dispatchPending === 0 && quotedPersistencePending === 0;
+        lastState = { activeUpserts, activeCommands, activeCommandSlots, pendingCommands, readyCommands, dispatchPending, quotedPersistencePending };
         if (idle) {
             if (!idleSince) idleSince = Date.now();
             if (Date.now() - idleSince >= SESSION_INBOUND_IDLE_QUIET_MS) return { drained: true, ...lastState, quietMs: Date.now() - idleSince, elapsedMs: Date.now() - startedAt };
@@ -2889,7 +2823,6 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
     }
     const upsertState = sessionInboundUpsertActivity.get(id);
     const queue = inboundCommandQueues.get(id);
-    const baileysState = readBaileysInboundState();
     const finalState = {
         activeUpserts: Number(upsertState?.active || 0),
         activeCommands: Number(queue?.inFlight ?? queue?.active ?? 0),
@@ -2897,8 +2830,7 @@ async function waitForSessionInboundProcessingIdle(sessionId, timeoutMs = TFBOT_
         pendingCommands: Number(queue?.pending || 0),
         readyCommands: Number(queue?.ready?.length || 0),
         dispatchPending: Number(inboundMessagePreDispatchCounts.get(id) || 0),
-        quotedPersistencePending: [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0),
-        ...baileysState
+        quotedPersistencePending: [...quotedMessagePersistenceQueues.keys()].reduce((count, key) => count + (key.startsWith(prefix) ? 1 : 0), 0)
     };
     return { drained: false, ...finalState, elapsedMs: Date.now() - startedAt, quietWindowMs: SESSION_INBOUND_IDLE_QUIET_MS };
 }
@@ -2975,9 +2907,7 @@ function enqueueInboundCommand(sessionId, chatJid, execute, messageId = '', send
     const chatValue = String(chatJid || 'unknown-chat').trim();
     const chatPartition = String(getMessageQueuePartitionKey(id, chatValue, runtime) || chatValue);
     const senderValue = String(senderJid || '').trim();
-    const normalizedSenderPartition = /@g\.us$/i.test(chatValue) ? normalizeOutgoingEchoJid(senderValue) : '';
-    const orderedPartitionKey = normalizedSenderPartition ? `${chatPartition}|sender:${normalizedSenderPartition}` : chatPartition;
-    const partitionKey = independentCommand && messageId ? `${chatPartition}|command:${String(messageId)}` : orderedPartitionKey;
+    const partitionKey = independentCommand && messageId ? `${chatPartition}|command:${String(messageId)}` : chatPartition;
     let partition = queueState.partitions.get(partitionKey);
     let pendingForChat = 0;
     for (const currentPartition of queueState.partitions.values()) {
@@ -6218,9 +6148,7 @@ function createDurableSignalKeyStore(store, logger = null) {
         while (cache.size > cacheMaxEntries) cache.delete(cache.keys().next().value);
     };
     const cacheDelete = (type, id) => cache.delete(cacheKey(type, id));
-    const getTfbotInboundQueueState = typeof store?.getTfbotInboundQueueState === 'function' ? () => store.getTfbotInboundQueueState() : null;
     return {
-        ...(getTfbotInboundQueueState ? { getTfbotInboundQueueState } : {}),
         get: async (type, ids) => runExclusive(async () => {
             const result = {};
             const missing = [];
@@ -9682,8 +9610,9 @@ app.use(async (req, res, next) => {
     const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/list2' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && isSameOriginFrontendApiRequest(req) || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
     if (!proxyPathIsPublic && !isAuthorizedAdmin(req)) {
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
-        return res.status(401).json({ ok: false, error: 'token_required', message: 'Ou bezwen yon kle aksè pou ouvri paj sa a.' });
+        return res.status(401).type('application/json').send(JSON.stringify({ ok: false, error: 'token_required' }));
     }
+    if (requestPath === '/get-code' && !isValidClusterHop(req)) return next();
     let active = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache;
     let activeHost = normalizeTfbotHost(active?.host || '');
     let activeUrl = String(active?.url || '').replace(/\/+$/, '');
@@ -9707,7 +9636,7 @@ app.use(async (req, res, next) => {
         const retryAfterMs = Math.max(1000, Math.min(5000, tfbotRouterUnavailableRetryAt - Date.now() || 3000));
         res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', message: 'Pa gen sèvè aktif ki konfime pou resevwa demann lan.', retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null, coordinatorPoll: tfbotWorkerLastCoordinatorPoll });
+        return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs, coordinator: TFBOT_COORDINATOR_HOST, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
     }
     if (requestHost !== activeHost) {
         res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -10087,18 +10016,7 @@ async function refreshTfbotActiveDomain(force = false) {
             const checked = await Promise.all(TFBOT_ROUTER_SERVING_DOMAINS.map(async domain => ({ domain, health: await probeTfbotServingDomain(domain), preparation: null })));
             const activeCheckedItem = checked.find(item => item.domain.host === previousHost) || null;
             const activeDomainHealth = activeCheckedItem?.health || null;
-            const activeWorkerOperational = !!(
-                activeDomainHealth?.ok === true
-                && activeDomainHealth.reachable === true
-                && activeDomainHealth.healthVerified === true
-                && activeDomainHealth.workerActive === true
-                && String(activeDomainHealth.workerState || '').toLowerCase() === 'active'
-                && activeDomainHealth.databasePing === true
-                && activeDomainHealth.releaseCompatible === true
-                && normalizeTfbotHost(activeDomainHealth.activeHost || '') === previousHost
-                && !!String(activeDomainHealth.generation || '').trim()
-                && String(activeDomainHealth.generation || '') === String(previousSelection?.generation || '')
-            );
+            const activeWorkerOperational = !!(activeDomainHealth?.reachable === true && activeDomainHealth.suspended !== true && activeDomainHealth.renderError !== true);
             if (previousIndex >= 0 && previousSelection?.generation) {
                 if (activeWorkerOperational) {
                     tfbotCoordinatorActiveProbeFailures.delete(previousHost);
@@ -10116,23 +10034,17 @@ async function refreshTfbotActiveDomain(force = false) {
                     healthy: true,
                     httpReachable: true,
                     lastHttpStatus: Number(activeDomainHealth.healthStatus || 200),
-                    workerActive: true,
-                    workerState: 'active',
-                    databasePing: true,
-                    databaseReady: true,
-                    releaseCompatible: true,
-                    activeHost: previousHost,
-                    generation: String(activeDomainHealth.generation),
-                    releaseId: activeDomainHealth.releaseId,
+                    workerActive: activeDomainHealth.workerActive === true || previousSelection.workerActive === true,
+                    workerState: String(activeDomainHealth.workerState || previousSelection.workerState || 'http_responding'),
                     activeSessionCount: Number(activeDomainHealth.activeSessionCount ?? previousSelection.activeSessionCount ?? 0),
-                    source: 'tfbot7-current-worker-retained-verified-active'
+                    source: 'tfbot7-current-worker-retained-http-200'
                 };
                 tfbotCoordinatorSelectionCache = retainedSelection;
                 tfbotActiveDomainCache = retainedSelection;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                 tfbotCoordinatorActiveProbeFailures.delete(previousHost);
-                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_only_while_active_state_generation_and_mongodb_ping_remain_verified', failbackSuppressed: true, handoffStarted: false });
+                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_until_its_own_endpoint_returns_an_error', failbackSuppressed: true, handoffStarted: false });
                 await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
                 return retainedSelection;
             }
@@ -10269,21 +10181,17 @@ async function refreshTfbotActiveDomain(force = false) {
                     tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        const rolledBackSelection = { ...oldSelection, checkedAt: new Date(), releaseId: TFBOT_CODE_RELEASE_ID, workerActive: true, workerState: 'active', databaseReady: true, databasePing: true, rollbackFrom: selected.host };
-                        tfbotCoordinatorSelectionCache = rolledBackSelection;
-                        tfbotActiveDomainCache = rolledBackSelection;
-                        tfbotCoordinatorSelectionAt = Date.now();
-                        tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                        await persistTfbotCoordinatorSelection({ ...rolledBackSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
                         console.warn('[tfbot-router-handoff-rolled-back]', { previousHost, failedNewHost: selected.host, previousGeneration: oldSelection.generation, rollbackConfirmed: true });
-                        return rolledBackSelection;
+                        return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
                     }
                     console.error('[tfbot-router-handoff-rollback-failed]', { previousHost, failedNewHost: selected.host, rollbackConfirmed: false, action: 'leave_selection_uncommitted_and_retry_infrastructure_probe' });
                 }
-                tfbotCoordinatorSelectionCache = null;
-                tfbotActiveDomainCache = null;
+                tfbotCoordinatorSelectionCache = oldSelection;
+                tfbotActiveDomainCache = oldSelection;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
+                if (oldSelection) return oldSelection;
                 await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor, lastProbeHost: selected.host }, 'unavailable');
                 return null;
             }
@@ -10297,20 +10205,11 @@ async function refreshTfbotActiveDomain(force = false) {
                 if (handoffCompleted && oldDomain && oldSelection?.generation) {
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        const rolledBackSelection = { ...oldSelection, checkedAt: new Date(), releaseId: TFBOT_CODE_RELEASE_ID, workerActive: true, workerState: 'active', databaseReady: true, databasePing: true, rollbackFrom: selected.host };
-                        tfbotCoordinatorSelectionCache = rolledBackSelection;
-                        tfbotActiveDomainCache = rolledBackSelection;
-                        tfbotCoordinatorSelectionAt = Date.now();
-                        tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                        await persistTfbotCoordinatorSelection({ ...rolledBackSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
-                        return rolledBackSelection;
+                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
                     }
                 }
-                tfbotCoordinatorSelectionCache = null;
-                tfbotActiveDomainCache = null;
-                tfbotCoordinatorSelectionAt = Date.now();
-                tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor, lastProbeHost: selected.host }, 'unavailable');
+                if (oldSelection) return oldSelection;
                 return null;
             }
             result.workerActive = true;
@@ -10615,8 +10514,16 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
     const authorization = String(req.get('Authorization') || '');
     if (authorization) headers.Authorization = authorization;
     const controller = new AbortController();
-    const requestTimeoutMs = Math.max(1000, Number(timeoutOverride) || TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
-    const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+    const requestPath = normalizeTfbotRequestPath(req.path || '/');
+    const isEventStream = requestPath === '/list/events' || String(req.get('Accept') || '').toLowerCase().includes('text/event-stream');
+    const isFullLogsRequest = requestPath === '/logs.txt' && new URLSearchParams(String(req.originalUrl || req.url || '').split('?')[1] || '').get('all') === '1';
+    const requestTimeoutMs = isEventStream ? 20000 : isFullLogsRequest ? Math.max(90000, Number(timeoutOverride) || TFBOT_CLUSTER_PROXY_TIMEOUT_MS) : Math.max(1000, Number(timeoutOverride) || TFBOT_CLUSTER_PROXY_TIMEOUT_MS);
+    let timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+    const abortForClientClose = () => {
+        if (!res.writableEnded && !controller.signal.aborted) controller.abort();
+    };
+    res.once('close', abortForClientClose);
+    req.once('aborted', abortForClientClose);
     try {
         let body;
         let useStreamingBody = false;
@@ -10632,6 +10539,10 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
         const requestOptions = { method: req.method, headers, body, redirect: 'follow', cache: 'no-store', signal: controller.signal };
         if (useStreamingBody) requestOptions.duplex = 'half';
         const response = await fetch(target, requestOptions);
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
         const allowedHeaders = ['content-type', 'content-language', 'cache-control', 'etag', 'last-modified', 'location', 'content-disposition', 'x-robots-tag', 'referrer-policy', 'content-security-policy', 'accept-ranges', 'content-range', 'expires', 'retry-after', 'vary', 'www-authenticate', 'access-control-allow-origin', 'access-control-allow-headers', 'access-control-allow-methods'];
         for (const name of allowedHeaders) {
             const value = response.headers.get(name);
@@ -10655,7 +10566,9 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
         console.warn('[cluster-proxy-failed]', { targetInstanceId: instance?._id || null, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 160), action: 'try_next_healthy_instance' });
         return false;
     } finally {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
+        res.removeListener('close', abortForClientClose);
+        req.removeListener('aborted', abortForClientClose);
     }
 }
 
@@ -10693,43 +10606,55 @@ async function ensureAdminApiRunsOnActiveWorker(req, res) {
         workerState: tfbotWorkerState,
         databaseReady: !!db,
         activeHost: normalizeTfbotHost((TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache)?.host || '') || null,
-        coordinatorPoll: tfbotWorkerLastCoordinatorPoll,
         retryable: true
     });
     return true;
 }
 
 app.use((req, res, next) => {
-    if (!TFBOT_CLUSTER_ENABLED || !db || isValidClusterHop(req) || String(req.path || '') === TFBOT_CLUSTER_HEALTH_PATH) return next();
-    const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    if (requestPath !== '/get-code') return next();
-    if (!TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping) return next();
+    if (!TFBOT_CLUSTER_ENABLED || isValidClusterHop(req) || normalizeTfbotRequestPath(req.path || '/') !== '/get-code') return next();
+    if (!TFBOT_CLUSTER_COORDINATOR_ONLY && db && tfbotWorkerActive && !tfbotWorkerStopping) return next();
+    const requestPath = '/get-code';
     void (async () => {
-        const target = await resolveClusterTargetForPairing(req);
-        if (target?.unavailable) {
-            res.status(503).json({ ok: false, error: target.reason, sessionId: target.sessionId || null, retryAfterMs: 15000 });
-            return;
+        let target = null;
+        if (db) {
+            try { target = await resolveClusterTargetForPairing(req); }
+            catch (error) { console.warn('[pairing-worker-resolution-failed]', { error: error?.message || String(error) }); }
         }
-        if (!target || target.local || String(target._id || '') === TFBOT_CLUSTER_INSTANCE_ID) {
-            next();
-            return;
+        if ((!target || target.unavailable) && !serverShuttingDown) {
+            try { await pollTfbotCoordinatorSelection(); }
+            catch (error) { console.warn('[pairing-coordinator-refresh-failed]', { error: error?.message || String(error) }); }
+            const active = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache;
+            const activeHost = normalizeTfbotHost(active?.host || '');
+            const activeUrl = String(active?.url || (activeHost ? TFBOT_ROUTER_DOMAIN_BY_HOST.get(activeHost)?.url : '') || '').replace(/\/+$/, '');
+            if (activeHost && activeUrl && TFBOT_ROUTER_DOMAIN_BY_HOST.has(activeHost)) target = { _id: activeHost, url: activeUrl, local: activeHost === TFBOT_CLUSTER_INSTANCE_HOST };
         }
-        if (await proxyClusterRequest(req, res, target, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
-        const fallback = await selectLeastLoadedClusterInstance([String(target._id || '')]);
-        if (fallback?.unavailable) {
-            res.status(503).json({ ok: false, error: 'no_healthy_cluster_instance', retryAfterMs: 10000 });
-            return;
+        if (target?.unavailable) target = null;
+        const excludedPairingWorkers = [];
+        if (target?.local || String(target?._id || '') === TFBOT_CLUSTER_INSTANCE_ID) {
+            if (db && !TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping) return next();
+            excludedPairingWorkers.push(TFBOT_CLUSTER_INSTANCE_ID);
+            target = null;
         }
-        if (fallback && !fallback.local && String(fallback._id || '') !== TFBOT_CLUSTER_INSTANCE_ID && await proxyClusterRequest(req, res, fallback, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
-        next();
+        if (target && await proxyClusterRequest(req, res, target, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
+        if (db) {
+            let fallback = null;
+            try { fallback = await selectLeastLoadedClusterInstance([...excludedPairingWorkers, ...(target ? [String(target._id || '')] : [])]); }
+            catch (error) { console.warn('[pairing-fallback-selection-failed]', { error: error?.message || String(error) }); }
+            if (fallback?.local && db && tfbotWorkerActive && !tfbotWorkerStopping) return next();
+            if (fallback && !fallback.unavailable && !fallback.local && String(fallback._id || '') !== TFBOT_CLUSTER_INSTANCE_ID && await proxyClusterRequest(req, res, fallback, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Retry-After', '3');
+        res.status(503).json({ ok: false, error: 'pairing_worker_unavailable', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, databaseReady: !!db, activeHost: normalizeTfbotHost((TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache)?.host || '') || null, retryable: true, retryAfterMs: 3000 });
     })().catch(error => {
         console.error('[cluster-request-routing-failed]', { path: requestPath, error: error?.message || String(error) });
-        if (!res.headersSent) res.status(503).json({ ok: false, error: 'cluster_routing_unavailable' });
+        if (!res.headersSent) res.status(503).json({ ok: false, error: 'cluster_routing_unavailable', retryable: true, retryAfterMs: 3000 });
     });
 });
 
 app.get(TFBOT_CLUSTER_HEALTH_PATH, (req, res) => {
-    if (!isValidClusterToken(req)) return res.status(401).json({ ok: false, error: 'koòdone_sekirite_envalid', message: 'Kle sekirite a pa valab.' });
+    if (!isValidClusterToken(req)) return res.status(404).json({ ok: false, error: 'not_found' });
     const ready = !!db && tfbotWorkerActive && !tfbotWorkerStopping && !serverShuttingDown && !TFBOT_CLUSTER_COORDINATOR_ONLY;
     return res.status(ready ? 200 : 503).json({
         ok: ready,
@@ -10745,13 +10670,12 @@ app.get(TFBOT_CLUSTER_HEALTH_PATH, (req, res) => {
         workerState: tfbotWorkerState,
         activeSessionCount: activeSessions.size,
         inFlightCount: clusterInFlightRequests,
-        coordinatorPoll: tfbotWorkerLastCoordinatorPoll,
         at: new Date().toISOString()
     });
 });
 
 app.get(TFBOT_ROUTER_OK_PATH, async (req, res) => {
-    if (!isValidClusterToken(req)) return res.status(401).json({ ok: false, error: 'koòdone_sekirite_envalid', message: 'Kle sekirite a pa valab.' });
+    if (!isValidClusterToken(req)) return res.status(404).json({ ok: false, error: 'not_found' });
     const expectedHost = normalizeTfbotHost(req.get('X-TFBOT-Expected-Host') || '');
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
     const knownHost = TFBOT_ROUTER_DOMAIN_BY_HOST.get(TFBOT_CLUSTER_INSTANCE_HOST);
@@ -10792,7 +10716,7 @@ app.get(TFBOT_ROUTER_OK_PATH, async (req, res) => {
 });
 
 app.get(TFBOT_ROUTER_RESOLVE_PATH, async (req, res) => {
-    if (!TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'wòl_kowòdonatè_a_pa_configire', message: 'Sèvis sa a poko konfigire kòm kowòdonatè.', coordinatorHost: TFBOT_COORDINATOR_HOST, detectedHost: TFBOT_CLUSTER_INSTANCE_HOST || null });
+    if (!TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(404).json({ ok: false, error: 'not_found' });
     if (!tfbotCoordinatorStorageReady) return res.status(503).json({ ok: false, error: 'tfbot_coordinator_initializing', retryAfterMs: 1200 });
     try {
         const refreshRequested = String(req.query?.refresh || '') === '1';
@@ -10832,25 +10756,17 @@ app.get(TFBOT_ROUTER_RESOLVE_PATH, async (req, res) => {
 });
 
 app.get(TFBOT_WORKER_POLL_PATH, async (req, res) => {
-    if (!isValidClusterToken(req)) return res.status(401).json({ ok: false, error: 'koòdone_sekirite_envalid', message: 'Kle sekirite a pa valab.', retryAfterMs: 15000 });
-    if (!TFBOT_CLUSTER_ENABLED || !TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'wòl_kowòdonatè_a_pa_configire', message: 'Sèvis sa a poko konfigire kòm kowòdonatè.', coordinatorHost: TFBOT_COORDINATOR_HOST, detectedHost: TFBOT_CLUSTER_INSTANCE_HOST || null, serviceName: String(process.env.RENDER_SERVICE_NAME || '') || null, role: String(process.env.TFBOT_CLUSTER_ROLE || '') || null, retryAfterMs: 15000 });
-    if (!tfbotCoordinatorStorageReady) return res.status(503).json({ ok: false, error: 'tfbot_coordinator_initializing', message: 'Kowòdonatè a ap demare.', retryAfterMs: 1200, releaseId: TFBOT_CODE_RELEASE_ID });
+    if (!TFBOT_CLUSTER_ENABLED || !TFBOT_CLUSTER_COORDINATOR_ONLY || !isValidClusterToken(req)) return res.status(404).json({ ok: false, error: 'not_found' });
+    if (!tfbotCoordinatorStorageReady) return res.status(503).json({ ok: false, error: 'tfbot_coordinator_initializing', retryAfterMs: 1200, releaseId: TFBOT_CODE_RELEASE_ID });
     try {
         let selected = tfbotCoordinatorSelectionCache;
-        const selectionAgeMs = tfbotCoordinatorSelectionAt ? Math.max(0, Date.now() - tfbotCoordinatorSelectionAt) : Number.POSITIVE_INFINITY;
-        const selectionExpired = !selected || !tfbotCoordinatorSelectionAt || selectionAgeMs >= TFBOT_ROUTER_COORDINATOR_CACHE_MS;
-        if (selectionExpired) {
-            if (Date.now() >= tfbotRouterUnavailableRetryAt) {
-                tfbotRouterUnavailableRetryAt = Date.now() + 3000;
-                selected = await refreshTfbotActiveDomain(true);
-            } else selected = null;
+        if (!selected && Date.now() >= tfbotRouterUnavailableRetryAt) {
+            tfbotRouterUnavailableRetryAt = Date.now() + 3000;
+            selected = await refreshTfbotActiveDomain(true);
         }
-        if (!selected || selected.workerActive !== true || String(selected.workerState || '').toLowerCase() !== 'active' || selected.databasePing !== true || !selected.generation || !TFBOT_ROUTER_DOMAIN_BY_HOST.has(normalizeTfbotHost(selected.host || ''))) return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', message: 'Pa gen sèvè aktif ki konfime pou resevwa demann lan.', retryAfterMs: 3000, releaseId: TFBOT_CODE_RELEASE_ID, releaseCompatibilityKey: getTfbotReleaseCompatibilityKey(TFBOT_CODE_RELEASE_ID), lastProbeHost: tfbotCoordinatorLastProbeHost || null, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null, selectionAgeMs: Number.isFinite(selectionAgeMs) ? selectionAgeMs : null });
-        const selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(normalizeTfbotHost(selected.host));
-        const checkedAt = selected.checkedAt || new Date(tfbotCoordinatorSelectionAt || Date.now());
-        const verifiedAgeMs = Math.max(0, Date.now() - new Date(checkedAt).getTime());
+        if (!selected) return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs: 3000, releaseId: TFBOT_CODE_RELEASE_ID, releaseCompatibilityKey: getTfbotReleaseCompatibilityKey(TFBOT_CODE_RELEASE_ID), lastProbeHost: tfbotCoordinatorLastProbeHost || null, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        return res.status(200).json({ ok: true, host: selectedDomain.host, url: selectedDomain.url, activeHost: selectedDomain.host, activeUrl: selectedDomain.url, generation: selected.generation, releaseId: TFBOT_CODE_RELEASE_ID, checkedAt: new Date(checkedAt).toISOString(), selectionAgeMs: verifiedAgeMs, healthy: true, workerActive: true, workerState: 'active', databasePing: true, source: 'tfbot7-worker-poll', pollingIntervalMs: TFBOT_WORKER_COORDINATOR_POLL_MS });
+        return res.status(200).json({ ok: true, host: selected.host, url: selected.url, activeHost: selected.host, activeUrl: selected.url, generation: selected.generation, releaseId: TFBOT_CODE_RELEASE_ID, source: 'tfbot7-worker-poll', pollingIntervalMs: TFBOT_WORKER_COORDINATOR_POLL_MS });
     } catch (error) {
         console.error('[tfbot-worker-poll-response-failed]', { errorName: error?.name || 'Error', error: error?.message || String(error), stack: String(error?.stack || '').slice(0, 900), releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION });
         return res.status(503).json({ ok: false, error: 'tfbot_worker_poll_unavailable', retryAfterMs: TFBOT_WORKER_COORDINATOR_POLL_MS, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION });
@@ -10858,8 +10774,7 @@ app.get(TFBOT_WORKER_POLL_PATH, async (req, res) => {
 });
 
 app.post(TFBOT_WORKER_FAILURE_PATH, async (req, res) => {
-    if (!isValidClusterToken(req)) return res.status(401).json({ ok: false, error: 'koòdone_sekirite_envalid', message: 'Kle sekirite a pa valab.' });
-    if (!TFBOT_CLUSTER_ENABLED || !TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'wòl_kowòdonatè_a_pa_configire', message: 'Sèvis sa a poko konfigire kòm kowòdonatè.' });
+    if (!TFBOT_CLUSTER_ENABLED || !TFBOT_CLUSTER_COORDINATOR_ONLY || !isValidClusterToken(req)) return res.status(404).json({ ok: false, error: 'not_found' });
     const reportedHost = normalizeTfbotHost(req.body?.host || '');
     const reportedGeneration = String(req.body?.generation || '').slice(0, 180);
     const selected = tfbotCoordinatorSelectionCache || tfbotActiveDomainCache;
@@ -10879,15 +10794,14 @@ app.post(TFBOT_WORKER_FAILURE_PATH, async (req, res) => {
 });
 
 app.get(TFBOT_WORKER_CONTROL_PATH, async (req, res) => {
-    if (!isValidClusterToken(req)) return res.status(401).json({ ok: false, error: 'koòdone_sekirite_envalid', message: 'Kle sekirite a pa valab.' });
-    if (!TFBOT_CLUSTER_ENABLED || TFBOT_CLUSTER_COORDINATOR_ONLY) return res.status(503).json({ ok: false, error: 'wòl_worker_a_pa_configire', message: 'Sèvis sa a poko konfigire kòm worker.' });
+    if (!TFBOT_CLUSTER_ENABLED || TFBOT_CLUSTER_COORDINATOR_ONLY || !isValidClusterToken(req)) return res.status(404).json({ ok: false, error: 'not_found' });
     const expectedHost = normalizeTfbotHost(req.get('X-TFBOT-Expected-Host') || '');
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
     const selectedHost = normalizeTfbotHost(req.get('X-TFBOT-Selected-Host') || '');
     const generation = String(req.get('X-TFBOT-Selection-Generation') || '').slice(0, 180);
     const selectionRelease = normalizeTfbotReleaseId(req.get('X-TFBOT-Selection-Release') || '');
     const phase = String(req.get('X-TFBOT-Control-Phase') || 'activate').trim().toLowerCase();
-    if (expectedHost !== TFBOT_CLUSTER_INSTANCE_HOST || requestHost !== expectedHost) return res.status(409).json({ ok: false, error: 'worker_host_mismatch', message: 'Adrès worker la pa koresponn ak demann lan.', expectedHost: expectedHost || null, localHost: TFBOT_CLUSTER_INSTANCE_HOST || null });
+    if (expectedHost !== TFBOT_CLUSTER_INSTANCE_HOST || requestHost !== expectedHost) return res.status(404).json({ ok: false, error: 'not_found' });
     if (!['prepare', 'drain', 'activate'].includes(phase) || !generation || !selectionRelease || !areTfbotReleasesCompatible(selectionRelease, TFBOT_CODE_RELEASE_ID)) {
         return res.status(409).json({ ok: false, host: TFBOT_CLUSTER_INSTANCE_HOST, state: tfbotWorkerState, generation, error: 'invalid_control_phase_or_release_mismatch' });
     }
@@ -11138,47 +11052,12 @@ async function deactivateTfbotWorker(reason = 'not_selected') {
     }
 }
 
-async function findUniqueTfbotActiveWorkerByHealth() {
-    const checked = await Promise.all(TFBOT_ROUTER_SERVING_DOMAINS.map(async domain => ({ domain, health: await probeTfbotServingDomain(domain) })));
-    const active = checked.filter(item => {
-        const health = item.health;
-        return health?.ok === true
-            && health.reachable === true
-            && health.healthVerified === true
-            && health.workerActive === true
-            && String(health.workerState || '').toLowerCase() === 'active'
-            && health.databasePing === true
-            && health.releaseCompatible === true
-            && normalizeTfbotHost(health.activeHost || '') === item.domain.host
-            && !!String(health.generation || '').trim()
-            && areTfbotReleasesCompatible(health.releaseId, TFBOT_CODE_RELEASE_ID);
-    });
-    if (active.length !== 1) {
-        const localActive = checked.find(item => item.domain.host === TFBOT_CLUSTER_INSTANCE_HOST && item.health?.workerActive === true && item.health?.databasePing === true && item.health?.healthVerified === true);
-        if (active.length > 1 || active.length === 0 && !localActive) {
-            console.warn('[tfbot-worker-direct-active-probe-ambiguous]', { coordinator: TFBOT_COORDINATOR_HOST, activeHosts: active.map(item => item.domain.host), localHost: TFBOT_CLUSTER_INSTANCE_HOST, localWorkerActive: !!localActive, checkedHosts: checked.map(item => ({ host: item.domain.host, status: item.health?.healthStatus || null, workerState: item.health?.workerState || 'unreachable', workerActive: item.health?.workerActive === true, databasePing: item.health?.databasePing === true })), action: localActive ? 'preserve_current_local_worker_without_switching' : 'remain_standby_until_one_worker_is_verified' });
-            if (localActive) return { ...localActive.health, directProbeActiveCount: active.length, directProbeAmbiguous: true };
-            return null;
-        }
-    }
-    const selected = active[0];
-    return selected ? { ...selected.health, directProbeActiveCount: 1, directProbeAmbiguous: false } : null;
-}
-
 async function pollTfbotCoordinatorSelection() {
     if (!TFBOT_CLUSTER_ENABLED || TFBOT_CLUSTER_COORDINATOR_ONLY || serverShuttingDown || !TFBOT_CLUSTER_INSTANCE_HOST) return false;
     if (tfbotWorkerCoordinatorPollPromise) return tfbotWorkerCoordinatorPollPromise;
     tfbotWorkerCoordinatorPollPromise = (async () => {
-        const startedAt = Date.now();
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), TFBOT_ROUTER_COORDINATOR_TIMEOUT_MS);
-        let responseStatus = 0;
-        let responseContentType = '';
-        let responseText = '';
-        let payload = null;
-        let parseError = null;
-        let selectionSource = 'tfbot7-worker-poll';
-        let failureReason = null;
         try {
             const response = await fetch(`${TFBOT_CLUSTER_COORDINATOR_URL}${TFBOT_WORKER_POLL_PATH}`, {
                 method: 'GET',
@@ -11187,146 +11066,77 @@ async function pollTfbotCoordinatorSelection() {
                 redirect: 'manual',
                 signal: controller.signal
             });
-            responseStatus = response.status;
-            responseContentType = String(response.headers.get('content-type') || '');
-            responseText = await response.text().catch(() => '');
-            try { payload = responseText ? JSON.parse(responseText) : null; } catch (error) { parseError = String(error?.message || error).slice(0, 180); }
-            if (!response.ok) failureReason = `coordinator_http_${response.status}`;
-            else if (!payload || payload.ok !== true) failureReason = 'coordinator_response_invalid_json_or_status';
-        } catch (error) {
-            failureReason = error?.name === 'AbortError' ? 'coordinator_timeout' : String(error?.message || error).slice(0, 160);
-        } finally {
-            clearTimeout(timer);
-        }
-        let selectedHost = '';
-        let selectedDomain = null;
-        let generation = '';
-        let coordinatorReleaseId = '';
-        let selectionHealth = null;
-        if (!failureReason && payload) {
-            const payloadHost = normalizeTfbotHost(payload.host || '');
-            const payloadActiveHost = normalizeTfbotHost(payload.activeHost || payload.host || '');
-            selectedHost = payloadActiveHost;
-            selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost) || null;
-            generation = String(payload.generation || '').trim().slice(0, 180);
-            coordinatorReleaseId = normalizeTfbotReleaseId(payload.releaseId || '');
-            if (!selectedDomain) failureReason = 'coordinator_selected_host_invalid';
-            else if (payloadHost && payloadActiveHost && payloadHost !== payloadActiveHost) failureReason = 'coordinator_selection_host_mismatch';
-            else if (!generation) failureReason = 'coordinator_selection_generation_missing';
-            else if (payload.workerActive === false || payload.healthy === false || payload.databasePing === false || payload.workerState && String(payload.workerState).toLowerCase() !== 'active') failureReason = 'coordinator_selection_not_active';
-            else if (Number.isFinite(Number(payload.selectionAgeMs)) && Number(payload.selectionAgeMs) > 60000) failureReason = 'coordinator_selection_stale';
-            else if (coordinatorReleaseId && !areTfbotReleasesCompatible(coordinatorReleaseId, TFBOT_CODE_RELEASE_ID)) failureReason = 'coordinator_selection_release_incompatible';
-            else {
-                if (!coordinatorReleaseId) coordinatorReleaseId = TFBOT_CODE_RELEASE_ID;
-                selectionHealth = {
-                    ok: true,
-                    reachable: true,
-                    healthVerified: true,
-                    workerActive: true,
-                    workerState: 'active',
-                    databasePing: true,
-                    releaseCompatible: true,
-                    activeHost: selectedHost,
-                    generation,
-                    releaseId: coordinatorReleaseId,
-                    verificationSource: 'authenticated_tfbot7_coordinator_poll'
-                };
-                selectionSource = 'authenticated_tfbot7_coordinator_poll';
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload || payload.ok !== true) return false;
+            const coordinatorReleaseId = normalizeTfbotReleaseId(payload.releaseId);
+            const workerReleaseId = normalizeTfbotReleaseId(TFBOT_CODE_RELEASE_ID);
+            const coordinatorCompatibilityKey = getTfbotReleaseCompatibilityKey(coordinatorReleaseId);
+            const workerCompatibilityKey = getTfbotReleaseCompatibilityKey(workerReleaseId);
+            if (!coordinatorReleaseId || !workerReleaseId || coordinatorCompatibilityKey !== workerCompatibilityKey) {
+                console.error('[tfbot-worker-coordinator-release-mismatch]', { host: TFBOT_CLUSTER_INSTANCE_HOST, coordinatorCodeRelease: coordinatorCompatibilityKey || null, workerCodeRelease: workerCompatibilityKey || null, coordinatorReleaseHash: shortLogHash(coordinatorCompatibilityKey), workerReleaseHash: shortLogHash(workerCompatibilityKey), action: 'reject_selection_until_worker_and_coordinator_releases_are_compatible' });
+                return false;
             }
-        }
-        if (failureReason) {
-            const directSelection = await findUniqueTfbotActiveWorkerByHealth();
-            if (directSelection?.host && directSelection?.generation && directSelection.workerActive === true && directSelection.databasePing === true) {
-                selectedHost = normalizeTfbotHost(directSelection.host);
-                selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost) || null;
-                generation = String(directSelection.generation || '').slice(0, 180);
-                coordinatorReleaseId = normalizeTfbotReleaseId(directSelection.releaseId || '');
-                selectionHealth = directSelection;
-                selectionSource = directSelection.directProbeAmbiguous === true ? 'direct-local-active-preservation' : 'direct-unique-active-worker-health-fallback';
-                console.warn('[tfbot-worker-coordinator-fallback-selection]', { host: TFBOT_CLUSTER_INSTANCE_HOST, coordinator: TFBOT_COORDINATOR_HOST, coordinatorStatus: responseStatus || null, coordinatorContentType: responseContentType || null, coordinatorReason: failureReason, coordinatorParseError: parseError, selectedHost, generation, directProbeActiveCount: directSelection.directProbeActiveCount || 0, source: selectionSource, action: 'use_only_a_live_health_verified_worker_and_never_switch_to_a_standby_target' });
-                failureReason = null;
-            } else {
-                const localAlreadyActive = tfbotWorkerActive === true && tfbotWorkerStopping === false && tfbotWorkerState === 'active' && !!db && !!mongoClient;
-                tfbotWorkerLastCoordinatorPoll = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: responseStatus || null, contentType: responseContentType || null, durationMs: Date.now() - startedAt, coordinatorReleaseHash: shortLogHash(coordinatorReleaseId), selectedHost: null, generation: null, ok: false, error: failureReason || 'coordinator_selection_unavailable', parseError, responsePreview: responseText ? responseText.slice(0, 180) : null, localWorkerPreserved: localAlreadyActive };
-                console.error('[tfbot-worker-selection-not-confirmed]', { ...tfbotWorkerLastCoordinatorPoll, action: localAlreadyActive ? 'keep_current_active_worker_running_and_retry_without_dropping_messages' : 'remain_standby_and_retry_coordinator_poll' });
-                if (localAlreadyActive) {
-                    const localDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(TFBOT_CLUSTER_INSTANCE_HOST);
-                    if (localDomain) {
-                        tfbotActiveDomainCache = { ...localDomain, checkedAt: new Date(), generation: String(tfbotWorkerSelectionGeneration || ''), healthy: true, workerActive: true, workerState: 'active', databasePing: true, releaseId: TFBOT_CODE_RELEASE_ID, source: 'local-active-preserved-after-coordinator-failure' };
-                        tfbotActiveDomainCacheAt = Date.now();
-                        tfbotWorkerSelectedHost = TFBOT_CLUSTER_INSTANCE_HOST;
-                    }
+            const selectedHost = normalizeTfbotHost(payload.activeHost || payload.host || '');
+            const selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost);
+            const generation = String(payload.generation || '').slice(0, 180);
+            if (!selectedDomain || !generation) return false;
+            if (tfbotWorkerControlOverrideUntil > Date.now() && generation !== tfbotWorkerControlOverrideGeneration) {
+                console.warn('[tfbot-worker-stale-poll-ignored]', { host: TFBOT_CLUSTER_INSTANCE_HOST, polledGeneration: generation, controlGeneration: tfbotWorkerControlOverrideGeneration, overrideUntil: new Date(tfbotWorkerControlOverrideUntil).toISOString() });
+                return true;
+            }
+            if (generation === tfbotWorkerControlOverrideGeneration) tfbotWorkerControlOverrideUntil = 0;
+            tfbotActiveDomainCache = { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, source: 'tfbot7-worker-poll' };
+            tfbotActiveDomainCacheAt = Date.now();
+            tfbotWorkerSelectedHost = selectedHost;
+            tfbotWorkerSelectionGeneration = generation;
+            if (selectedHost === TFBOT_CLUSTER_INSTANCE_HOST) {
+                if (tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerState === 'active' && db && mongoClient) {
                     renewTfbotWorkerLease();
                     return true;
                 }
-                return false;
+                if (tfbotWorkerStopping && !tfbotWorkerDeactivationPromise) {
+                    console.warn('[tfbot-worker-selected-during-untracked-stop]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, action: 'wait_for_current_stop_transition_before_reactivation' });
+                    return false;
+                }
+                const activationStartedAt = Date.now();
+                try {
+                    renewTfbotWorkerLease();
+                    const activated = await activateTfbotWorker();
+                    const workerReady = activated === true
+                        && tfbotWorkerActive === true
+                        && tfbotWorkerStopping === false
+                        && tfbotWorkerState === 'active'
+                        && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST
+                        && tfbotWorkerSelectionGeneration === generation
+                        && !!db
+                        && !!mongoClient;
+                    if (!workerReady) throw new Error('coordinator_selected_worker_activation_not_confirmed');
+                    const ping = await mongoClient.db(TFBOT_DATABASE_NAME).command({ ping: 1 });
+                    if (Number(ping?.ok) !== 1) throw new Error('coordinator_selected_worker_database_ping_failed');
+                    console.warn('[tfbot-worker-recovered-from-coordinator-selection]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, activeSessionCount: activeSessions.size, databasePing: true, action: 'reactivate_only_after_coordinator_confirms_this_host_as_the_selected_worker' });
+                    return true;
+                } catch (activationError) {
+                    console.error('[tfbot-worker-selected-activation-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, error: activationError?.message || String(activationError), action: 'keep_worker_unavailable_and_retry_on_next_coordinator_poll' });
+                    return false;
+                }
             }
-        }
-        if (!selectedDomain || !generation || !selectionHealth || selectionHealth.workerActive !== true || selectionHealth.databasePing !== true || selectionHealth.releaseCompatible !== true) {
-            tfbotWorkerLastCoordinatorPoll = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: responseStatus || null, contentType: responseContentType || null, durationMs: Date.now() - startedAt, selectedHost: selectedHost || null, generation: generation || null, ok: false, error: 'selected_worker_health_not_confirmed' };
-            return tfbotWorkerActive === true && !tfbotWorkerStopping;
-        }
-        const workerReleaseId = normalizeTfbotReleaseId(TFBOT_CODE_RELEASE_ID);
-        const coordinatorCompatibilityKey = getTfbotReleaseCompatibilityKey(coordinatorReleaseId || selectionHealth.releaseId || '');
-        const workerCompatibilityKey = getTfbotReleaseCompatibilityKey(workerReleaseId);
-        if (!workerCompatibilityKey || !coordinatorCompatibilityKey || coordinatorCompatibilityKey !== workerCompatibilityKey) {
-            tfbotWorkerLastCoordinatorPoll = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: responseStatus || null, contentType: responseContentType || null, durationMs: Date.now() - startedAt, selectedHost, generation, ok: false, error: 'coordinator_worker_release_mismatch', coordinatorReleaseHash: shortLogHash(coordinatorCompatibilityKey), workerReleaseHash: shortLogHash(workerCompatibilityKey) };
-            console.error('[tfbot-worker-coordinator-release-mismatch]', { ...tfbotWorkerLastCoordinatorPoll, action: 'keep_current_active_worker_and_refuse_unverified_handoff' });
-            if (tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerState === 'active' && db && mongoClient) return true;
-            return false;
-        }
-        if (tfbotWorkerControlOverrideUntil > Date.now() && generation !== tfbotWorkerControlOverrideGeneration) {
-            console.warn('[tfbot-worker-stale-poll-ignored]', { host: TFBOT_CLUSTER_INSTANCE_HOST, polledGeneration: generation, controlGeneration: tfbotWorkerControlOverrideGeneration, overrideUntil: new Date(tfbotWorkerControlOverrideUntil).toISOString() });
+            if (tfbotWorkerActive || db || mongoClient || tfbotWorkerActivationPromise) {
+                if (!tfbotWorkerDeactivationPromise) void deactivateTfbotWorker('coordinator_selected_another_worker').catch(error => console.error('[tfbot-worker-deactivation-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, error: error?.message || String(error) }));
+            } else {
+                tfbotWorkerState = 'standby';
+                tfbotWorkerStarting = false;
+                tfbotWorkerStopping = false;
+                if (tfbotWorkerLeaseTimer) clearTimeout(tfbotWorkerLeaseTimer);
+                tfbotWorkerLeaseTimer = null;
+                tfbotWorkerLeaseUntil = 0;
+            }
             return true;
+        } catch (error) {
+            console.warn('[tfbot-worker-coordinator-poll-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 140) });
+            return false;
+        } finally {
+            clearTimeout(timer);
         }
-        if (generation === tfbotWorkerControlOverrideGeneration) tfbotWorkerControlOverrideUntil = 0;
-        tfbotActiveDomainCache = { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, workerActive: true, workerState: 'active', databasePing: true, releaseId: selectionHealth.releaseId || coordinatorReleaseId, source: selectionSource };
-        tfbotActiveDomainCacheAt = Date.now();
-        tfbotWorkerSelectedHost = selectedHost;
-        tfbotWorkerSelectionGeneration = generation;
-        tfbotWorkerLastCoordinatorPoll = { coordinator: TFBOT_COORDINATOR_HOST, host: TFBOT_CLUSTER_INSTANCE_HOST, status: responseStatus || 200, contentType: responseContentType || 'application/json', durationMs: Date.now() - startedAt, coordinatorRevision: null, coordinatorReleaseHash: shortLogHash(coordinatorCompatibilityKey), selectedHost, generation, ok: true, workerActive: true, workerState: 'active', databasePing: true, selectionVerificationSource: selectionSource };
-        if (selectedHost === TFBOT_CLUSTER_INSTANCE_HOST) {
-            if (tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerState === 'active' && db && mongoClient) {
-                renewTfbotWorkerLease();
-                return true;
-            }
-            if (tfbotWorkerStopping && !tfbotWorkerDeactivationPromise) {
-                console.warn('[tfbot-worker-selected-during-untracked-stop]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, action: 'wait_for_current_stop_transition_before_reactivation' });
-                return false;
-            }
-            const activationStartedAt = Date.now();
-            try {
-                renewTfbotWorkerLease();
-                const activated = await activateTfbotWorker();
-                const workerReady = activated === true
-                    && tfbotWorkerActive === true
-                    && tfbotWorkerStopping === false
-                    && tfbotWorkerState === 'active'
-                    && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST
-                    && tfbotWorkerSelectionGeneration === generation
-                    && !!db
-                    && !!mongoClient;
-                if (!workerReady) throw new Error('coordinator_selected_worker_activation_not_confirmed');
-                const ping = await mongoClient.db(TFBOT_DATABASE_NAME).command({ ping: 1 });
-                if (Number(ping?.ok) !== 1) throw new Error('coordinator_selected_worker_database_ping_failed');
-                console.warn('[tfbot-worker-recovered-from-coordinator-selection]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, activeSessionCount: activeSessions.size, databasePing: true, action: 'activate_only_after_direct_target_health_and_coordinator_selection_are_compatible' });
-                return true;
-            } catch (activationError) {
-                console.error('[tfbot-worker-selected-activation-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, activationMs: Date.now() - activationStartedAt, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, error: activationError?.message || String(activationError), action: 'keep_worker_unavailable_and_retry_on_next_coordinator_poll' });
-                return false;
-            }
-        }
-        if (tfbotWorkerActive || db || mongoClient || tfbotWorkerActivationPromise) {
-            if (!tfbotWorkerDeactivationPromise) void deactivateTfbotWorker('coordinator_selected_another_live_verified_worker').catch(error => console.error('[tfbot-worker-deactivation-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, error: error?.message || String(error) }));
-        } else {
-            tfbotWorkerState = 'standby';
-            tfbotWorkerStarting = false;
-            tfbotWorkerStopping = false;
-            if (tfbotWorkerLeaseTimer) clearTimeout(tfbotWorkerLeaseTimer);
-            tfbotWorkerLeaseTimer = null;
-            tfbotWorkerLeaseUntil = 0;
-        }
-        return true;
     })();
     try {
         return await tfbotWorkerCoordinatorPollPromise;
@@ -12570,8 +12380,8 @@ const tfbotBaileysMediaCacheStore = {
 app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap.xml')));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
-app.get('/Adam_DH7', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'Bot (tfbot)', message: 'Sèvis la disponib.' }));
-app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, service: 'Bot (tfbot)', revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, coordinator: TFBOT_COORDINATOR_HOST, coordinatorPoll: tfbotWorkerLastCoordinatorPoll, activeSessions: activeSessions.size, authenticatedSessions: [...activeSessions.values()].filter(runtime => isAuthenticatedSocketOperational(runtime, runtime?.sock)).length }));
+app.get('/Adam_DH7', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'Bot (tfbot)' }));
+app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, build: RUNTIME_FIX_BUILD, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, inboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size, sessionReadiness: 'open-event-and-authenticated-identity' }));
 
 
 const handleTFSlugRequest = async (req, res) => {
@@ -12633,10 +12443,10 @@ function getAdminSessionNotice(language, type) {
     if (!['fr', 'en', 'es', 'ht'].includes(lang)) throw new Error('session_disconnect_user_language_unavailable');
     const notices = {
         single: {
-            fr: { title: 'Déconnexion', content: '*Vous avez été déconnecté de _Bot (tfbot)_ parce que la limite de temps d’activité de votre compte _Bot (tfbot)_ a été atteinte. Si vous souhaitez vous reconnecter, rendez-vous sur bot.adamdh7.org.*' },
-            en: { title: 'Disconnection', content: '*You have been disconnected from _Bot (tfbot)_ because your _Bot (tfbot)_ account has reached its activity time limit. To reconnect, visit bot.adamdh7.org.*' },
-            es: { title: 'Desconexión', content: '*Se te ha desconectado de _Bot (tfbot)_ porque tu cuenta de _Bot (tfbot)_ ha alcanzado su límite de tiempo de actividad. Si quieres volver a conectarte, visita bot.adamdh7.org.*' },
-            ht: { title: 'Dekoneksyon', content: '*Ou dekonekte sou _Bot (tfbot)_ paske limit tan aktivite kont _Bot (tfbot)_ ou an rive. Si ou vle rekonekte, ale sou bot.adamdh7.org.*' }
+            fr: { title: 'Déconnexion', content: '*Cette session _Bot (tfbot)_ a été déconnectée et supprimée à la demande de l’administrateur. Pour vous reconnecter, rendez-vous sur bot.adamdh7.org.*' },
+            en: { title: 'Disconnection', content: '*This _Bot (tfbot)_ session was disconnected and removed at the administrator’s request. To reconnect, visit bot.adamdh7.org.*' },
+            es: { title: 'Desconexión', content: '*Esta sesión de _Bot (tfbot)_ se desconectó y eliminó por solicitud del administrador. Para volver a conectarte, visita bot.adamdh7.org.*' },
+            ht: { title: 'Dekoneksyon', content: '*Yo dekonekte epi retire sesyon _Bot (tfbot)_ sa a sou demann administratè a. Pou rekonekte, ale sou bot.adamdh7.org.*' }
         },
         bulk: {
             fr: { title: 'Avis administratif', content: 'L’administrateur a demandé la suppression de tous les comptes Bot (tfbot) sur le serveur. Pour utiliser le service à nouveau, reconnectez-vous depuis bot.adamdh7.org.' },
@@ -12673,11 +12483,23 @@ let adminDeletedSessionIdCache = new Set();
 let adminDeletedSessionIdCacheAt = 0;
 let adminDeletedSessionIdRefreshPromise = null;
 let adminDeletedSessionIdCacheGeneration = 0;
-const ADMIN_DELETED_SESSION_CACHE_TTL_MS = 500;
+let adminDeletedSessionIdCacheLoaded = false;
+const ADMIN_DELETED_SESSION_CACHE_TTL_MS = 1800;
 async function getAdminDeletedSessionIds(force = false) {
     if (!db) return adminDeletedSessionIdCache;
     const now = Date.now();
-    if (!force && now - adminDeletedSessionIdCacheAt < ADMIN_DELETED_SESSION_CACHE_TTL_MS) return adminDeletedSessionIdCache;
+    if (!force && adminDeletedSessionIdCacheLoaded && now - adminDeletedSessionIdCacheAt < ADMIN_DELETED_SESSION_CACHE_TTL_MS) return adminDeletedSessionIdCache;
+    if (!force && adminDeletedSessionIdCacheLoaded) {
+        if (!adminDeletedSessionIdRefreshPromise) {
+            void refreshAdminDeletedSessionIdCache(now).catch(() => {});
+        }
+        return adminDeletedSessionIdCache;
+    }
+    if (adminDeletedSessionIdRefreshPromise) return adminDeletedSessionIdRefreshPromise;
+    return refreshAdminDeletedSessionIdCache(now);
+}
+async function refreshAdminDeletedSessionIdCache(now = Date.now()) {
+    if (!db) return adminDeletedSessionIdCache;
     if (adminDeletedSessionIdRefreshPromise) return adminDeletedSessionIdRefreshPromise;
     const refreshGeneration = adminDeletedSessionIdCacheGeneration;
     adminDeletedSessionIdRefreshPromise = (async () => {
@@ -12705,10 +12527,14 @@ async function getAdminDeletedSessionIds(force = false) {
             if (refreshGeneration === adminDeletedSessionIdCacheGeneration) {
                 adminDeletedSessionIdCache = next;
                 adminDeletedSessionIdCacheAt = Date.now();
+                adminDeletedSessionIdCacheLoaded = true;
             }
         } catch (error) {
             console.warn('[admin-session-deleted-id-refresh-failed]', { error: error?.message || String(error), fallbackIds: adminDeletedSessionIdCache.size });
-            if (refreshGeneration === adminDeletedSessionIdCacheGeneration) adminDeletedSessionIdCacheAt = Date.now();
+            if (refreshGeneration === adminDeletedSessionIdCacheGeneration) {
+                adminDeletedSessionIdCacheAt = Date.now();
+                adminDeletedSessionIdCacheLoaded = true;
+            }
         }
         return adminDeletedSessionIdCache;
     })().finally(() => { adminDeletedSessionIdRefreshPromise = null; });
@@ -13025,10 +12851,15 @@ app.post('/__tfbot/admin/session-delete', async (req, res) => {
 
 app.get('/api/sessions', async (req, res) => {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
-    if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+    try {
+        if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+    } catch (routingError) {
+        console.error('[admin-sessions-routing-failed]', { error: routingError?.message || String(routingError), stack: String(routingError?.stack || '').slice(0, 900) });
+        return res.status(503).json({ ok: false, error: 'admin_session_list_routing_failed', retryable: true, retryAfterMs: 1500 });
+    }
     try {
         const snapshot = await buildSessionListSnapshot();
-        const deletedSessionIds = await getAdminDeletedSessionIds(true);
+        const deletedSessionIds = await getAdminDeletedSessionIds(false);
         const visibleSnapshot = (Array.isArray(snapshot) ? snapshot : []).filter(item => item?.SocketAuthenticated === true && item?.Categorie === 'active' && !deletedSessionIds.has(String(item?.ID || '')));
         const sessions = visibleSnapshot.map(item => ({
             SessionId: String(item.ID || ''),
@@ -13040,21 +12871,39 @@ app.get('/api/sessions', async (req, res) => {
             Mode: String(item.Mode || '')
         }));
         const body = JSON.stringify({ ok: true, count: sessions.length, sessions, dataState: 'ready', workersChecked: 1 });
-        const etag = `W/\"${shortLogHash(body)}-${Buffer.byteLength(body, 'utf8')}\"`;
-        res.setHeader('Cache-Control', 'private, max-age=1, stale-while-revalidate=3');
-        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         res.setHeader('Vary', 'Authorization');
-        if (String(req.get('If-None-Match') || '') === etag) return res.status(304).end();
         return res.status(200).type('application/json').send(body);
     } catch (error) {
-        console.error('[admin-sessions-list-failed]', { error: error?.message || String(error) });
-        return res.status(500).json({ ok: false, error: 'sessions_list_failed' });
+        console.error('[admin-sessions-list-failed]', { error: error?.message || String(error), stack: String(error?.stack || '').slice(0, 1200), fallback: 'cached_or_local_json_snapshot' });
+        let fallbackSnapshot = [];
+        let deletedSessionIds = adminDeletedSessionIdCache;
+        try { fallbackSnapshot = getSafeSessionListSnapshotFallback(); } catch (fallbackError) { console.error('[admin-sessions-list-fallback-failed]', { error: fallbackError?.message || String(fallbackError) }); }
+        try { deletedSessionIds = await getAdminDeletedSessionIds(false); } catch (deletedError) {}
+        const fallbackSessions = (Array.isArray(fallbackSnapshot) ? fallbackSnapshot : []).filter(item => item?.SocketAuthenticated === true && item?.Categorie === 'active' && !deletedSessionIds.has(String(item?.ID || ''))).map(item => ({
+            SessionId: String(item.ID || ''),
+            Name: String(item.Name || 'Inconnu'),
+            Numero: String(item.Numero || 'N/A'),
+            TempsConnexion: String(item.Alive || ''),
+            Status: String(item.Sessions || 'deconnecte'),
+            Format: String(item.Format || ''),
+            Mode: String(item.Mode || '')
+        }));
+        const fallbackBody = JSON.stringify({ ok: true, count: fallbackSessions.length, sessions: fallbackSessions, dataState: 'ready', workersChecked: 1 });
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        res.setHeader('Vary', 'Authorization');
+        return res.status(200).type('application/json').send(fallbackBody);
     }
 });
 
 app.delete('/api/sessions', async (req, res) => {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
-    if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+    try {
+        if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+    } catch (routingError) {
+        console.error('[admin-session-delete-routing-failed]', { error: routingError?.message || String(routingError) });
+        return res.status(503).json({ ok: false, error: 'admin_session_delete_routing_failed', retryable: true, retryAfterMs: 1500 });
+    }
     if (!db) return res.status(503).json({ ok: false, error: 'admin_session_database_unavailable', retryable: true });
     try {
         if (req.body?.all === true || req.body?.all === 'true' || req.body?.all === 1 || req.body?.all === '1') {
@@ -13095,29 +12944,34 @@ app.delete('/api/sessions', async (req, res) => {
 
 app.get('/api/sessions/operations/:operationId', async (req, res) => {
     if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, error: 'token_required' });
-    if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
-    if (!db) return res.status(503).json({ ok: false, error: 'admin_session_database_unavailable', retryable: true });
-    const operationId = normalizeAdminOperationId(req.params?.operationId);
-    if (!operationId) return res.status(400).json({ ok: false, error: 'invalid_operation_id' });
-    const operation = await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ _id: operationId });
-    if (!operation) return res.status(404).json({ ok: false, error: 'operation_not_found' });
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ ok: true, operation: {
-        operationId: operation.operationId,
-        type: operation.type,
-        status: operation.status,
-        stage: operation.stage,
-        count: Number(operation.count || 0),
-        prepared: Number(operation.prepared || 0),
-        deleted: Number(operation.deleted || 0),
-        failed: Number(operation.failed || 0),
-        noticeFailed: Number(operation.noticeFailed || 0),
-        summary: operation.summary || '',
-        steps: Array.isArray(operation.steps) ? operation.steps : [],
-        createdAt: operation.createdAt || null,
-        updatedAt: operation.updatedAt || null,
-        finishedAt: operation.finishedAt || null
-    } });
+    try {
+        if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+        if (!db) return res.status(503).json({ ok: false, error: 'admin_session_database_unavailable', retryable: true });
+        const operationId = normalizeAdminOperationId(req.params?.operationId);
+        if (!operationId) return res.status(400).json({ ok: false, error: 'invalid_operation_id' });
+        const operation = await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ _id: operationId });
+        if (!operation) return res.status(404).json({ ok: false, error: 'operation_not_found' });
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return res.status(200).json({ ok: true, operation: {
+            operationId: operation.operationId,
+            type: operation.type,
+            status: operation.status,
+            stage: operation.stage,
+            count: Number(operation.count || 0),
+            prepared: Number(operation.prepared || 0),
+            deleted: Number(operation.deleted || 0),
+            failed: Number(operation.failed || 0),
+            noticeFailed: Number(operation.noticeFailed || 0),
+            summary: operation.summary || '',
+            steps: Array.isArray(operation.steps) ? operation.steps : [],
+            createdAt: operation.createdAt || null,
+            updatedAt: operation.updatedAt || null,
+            finishedAt: operation.finishedAt || null
+        } });
+    } catch (error) {
+        console.error('[admin-session-operation-status-failed]', { operationId: req.params?.operationId || null, error: error?.message || String(error), stack: String(error?.stack || '').slice(0, 900) });
+        return res.status(503).json({ ok: false, error: 'admin_session_operation_status_unavailable', retryable: true, retryAfterMs: 1500 });
+    }
 });
 
 function isAllowedEmbeddedHomeRequest(req) {
@@ -13285,10 +13139,13 @@ const sessionsList = [];
 const ownerCol = db?.collection ? db.collection('session_owners') : null;
 const now = Date.now();
 let ownerDocs = [];
+let ownerDocsReadFailed = false;
+let credentialDocsReadFailed = false;
 if (ownerCol) {
     try {
         ownerDocs = await ownerCol.find({}, { projection: { sessionId: 1, createdAt: 1, ownerLeaseUntil: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, socketAuthenticated: 1, socketReady: 1, connectionEverOpened: 1, connectionEverOpenedAt: 1, accountFirstConnectedAt: 1, connectedSince: 1, socketAuthenticatedAt: 1, everAuthenticated: 1, everConnected: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, reauthRequired: 1, credentialsRevoked: 1, duplicateAccountOf: 1, duplicateOfSessionId: 1, format: 1, Format: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, pairingRestartRequiredAt: 1, PairingNumber: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, lastWhatsAppEventAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, DisconnectCode: 1, DisconnectReason: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, Name: 1, Number: 1, number: 1, OwnerNumber: 1, ownerNumber: 1, OwnerPhone: 1, ownerPhone: 1, DeployerNumber: 1, deployerNumber: 1, AccountJid: 1, OwnerLid: 1, mode: 1, Mode: 1, unconnectedSinceAt: 1, disconnectTime: 1, statusUpdatedAt: 1, lastInboundUpsertAt: 1, lastInboundUpsertType: 1, lastInboundUpsertCount: 1, lastCommandDetectedAt: 1, lastCommandName: 1, lastCommandOutcome: 1, lastCommandError: 1, lastWorkerState: 1, lastWorkerActive: 1, lastWorkerStopping: 1, lastSessionDraining: 1, lastMessageUpsertListenerCount: 1, lastCommandWorkerState: 1, lastCommandWorkerActive: 1, lastCommandWorkerStopping: 1, lastCommandSessionDraining: 1, lastStartupStage: 1 } }).sort({ createdAt: -1 }).limit(5000).toArray();
     } catch (ownerReadError) {
+        ownerDocsReadFailed = true;
         console.error('[sessions-list-database-read-failed]', ownerReadError?.message || String(ownerReadError));
     }
 }
@@ -13298,6 +13155,7 @@ if (db?.collection) {
     const knownSessionIds = [...new Set([...ownerDocs.map(owner => String(owner?.sessionId || '').trim()), ...activeSessions.keys()].filter(Boolean))];
     const authDocumentIds = knownSessionIds.map(sessionId => `auth-${sessionId}-creds`);
     const authDocs = authDocumentIds.length ? await db.collection('baileys_auth').find({ _id: { $in: authDocumentIds } }, { projection: { 'creds.registered': 1, 'creds.me.id': 1, 'creds.me.lid': 1, 'creds.me.name': 1 } }).limit(5000).toArray().catch(error => {
+        credentialDocsReadFailed = true;
         console.error('[sessions-list-credential-read-failed]', error?.message || String(error));
         return [];
     }) : [];
@@ -13305,6 +13163,10 @@ if (db?.collection) {
         const match = String(authDoc?._id || '').match(/^auth-(.*)-creds$/);
         if (match && !match[1].startsWith('temp_')) credentialDocsBySession.set(match[1], authDoc);
     }
+}
+if (ownerDocsReadFailed || credentialDocsReadFailed) {
+    console.warn('[sessions-list-using-last-known-good-snapshot]', { ownerDocsReadFailed, credentialDocsReadFailed, cachedCount: Array.isArray(sessionListSnapshotCache) ? sessionListSnapshotCache.length : 0, localSessionCount: activeSessions.size });
+    return buildFastLocalSessionListSnapshot();
 }
 const toTimestamp = value => {
     if (value instanceof Date) return value.getTime();
@@ -13356,10 +13218,11 @@ for (const ownerDoc of ownerDocs) {
   if (!sessionId) continue;
   ownerIds.add(sessionId);
   const localSession = activeSessions.get(sessionId);
+  if (localSession?.adminDeletionInProgress === true) continue;
   const ownerLease = toTimestamp(ownerDoc.ownerLeaseUntil);
   const remoteOwner = !!(ownerDoc.ownerInstanceId && ownerDoc.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID);
   const remoteLeaseLive = remoteOwner && ownerLease > now;
-  const localSocketOperational = !!(localSession && isAuthenticatedSocketOperational(localSession, localSession.sock));
+  const localSocketOperational = !!(localSession && localSession.adminDeletionInProgress !== true && isAuthenticatedSocketOperational(localSession, localSession.sock));
   const localWorkerReady = !TFBOT_CLUSTER_ENABLED || tfbotWorkerActive && !tfbotWorkerStopping;
   const ownerLastEvent = String(ownerDoc.lastWhatsAppEvent || '').toLowerCase();
   const ownerDisconnectCode = Number(ownerDoc.lastDisconnectCode || 0);
@@ -13414,7 +13277,7 @@ for (const ownerDoc of ownerDocs) {
           if (ownerDoc.lastDisconnectCode != null || ownerDoc.lastDisconnectReason) {
               void ownerCol?.updateOne({ sessionId }, { $unset: { lastDisconnectCode: 1, lastDisconnectReason: 1 } }).catch(() => {});
           }
-          if (!['connecte', 'connected'].includes(localRuntimeStatus)) await restoreAuthenticatedSessionRuntimeStatus(sessionId, localSession, localSession.sock, 'sessions_list_verified_open_socket');
+          if (!['connecte', 'connected'].includes(localRuntimeStatus)) scheduleSessionListAuthenticatedStatusRefresh(sessionId, localSession, localSession.sock, 'sessions_list_verified_open_socket');
       }
   } else if (localSocketOperational) {
       status = 'synchronisation';
@@ -13570,7 +13433,7 @@ for (const [sessionId, authDoc] of credentialDocsBySession.entries()) {
   });
 }
 for (const localSession of activeSessions.values()) {
-  if (ownerIds.has(localSession.id)) continue;
+  if (localSession.adminDeletionInProgress === true || ownerIds.has(localSession.id)) continue;
   if (credentialDocsBySession.has(localSession.id)) continue;
   const isAuthenticated = isAuthenticatedSocketOperational(localSession, localSession.sock);
   const idTimestamp = getIdTimestamp(localSession.id);
@@ -13590,7 +13453,7 @@ for (const localSession of activeSessions.values()) {
   if (isAuthenticated) {
       localSession.lastDisconnectCode = null;
       localSession.lastDisconnectReason = null;
-      if (!['connecte', 'connected'].includes(String(localSession.status || '').toLowerCase())) await restoreAuthenticatedSessionRuntimeStatus(localSession.id, localSession, localSession.sock, 'sessions_list_verified_open_socket');
+      if (!['connecte', 'connected'].includes(String(localSession.status || '').toLowerCase())) scheduleSessionListAuthenticatedStatusRefresh(localSession.id, localSession, localSession.sock, 'sessions_list_verified_open_socket');
   }
   const retryAt = Math.max(reconnectTimers.has(localSession.id) ? Number(reconnectRetryDueAt.get(localSession.id) || 0) : 0, sessionLockRetryTimers.has(localSession.id) ? Number(sessionLockRetryDueAt.get(localSession.id) || 0) : 0);
   const activeRetryAt = retryAt > now ? retryAt : 0;
@@ -13653,11 +13516,28 @@ function invalidateSessionListSnapshotCache() {
     sessionListSnapshotCacheInvalidationAt = Date.now();
     sessionListSnapshotCacheAt = 0;
 }
+function getFastSessionAliveTimestamp(runtime, socketOperational = false) {
+    const toTimestamp = value => {
+        if (value instanceof Date) return value.getTime();
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+        const parsed = new Date(value || 0).getTime();
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    };
+    const stable = toTimestamp(runtime?.accountFirstConnectedAt) || toTimestamp(runtime?.connectedSince);
+    if (stable) return stable;
+    const historicalConnection = runtime?.everConnected === true || runtime?.everAuthenticated === true || !!runtime?.socketAuthenticatedAt || socketOperational;
+    if (!historicalConnection) return 0;
+    return toTimestamp(runtime?.createdAt) || Number(String(runtime?.id || '').match(/^session_(\d+)/)?.[1] || 0) || 0;
+}
 function buildFastLocalSessionListSnapshot() {
     const now = Date.now();
     const rows = new Map((Array.isArray(sessionListSnapshotCache) ? sessionListSnapshotCache : []).map(row => [String(row?.ID || ''), { ...row }]));
     for (const [sessionId, runtime] of activeSessions.entries()) {
         if (!sessionId || !runtime) continue;
+        if (runtime.adminDeletionInProgress === true) {
+            rows.delete(sessionId);
+            continue;
+        }
         const authenticated = isAuthenticatedSocketOperational(runtime, runtime.sock);
         const registered = hasRegisteredWhatsAppIdentity(runtime.authState?.creds, runtime.sock?.user || null);
         const historical = hasHistoricalWhatsAppConnection(null, runtime);
@@ -13671,7 +13551,7 @@ function buildFastLocalSessionListSnapshot() {
         const activity = sessionInboundUpsertActivity.get(sessionId);
         const signalState = runtime.authState?.getSignalTransactionState?.() || { pendingCount: 0, oldestAgeMs: 0 };
         const existing = rows.get(sessionId) || {};
-        const aliveSince = getAccountAliveTimestamp(null, runtime, authenticated);
+        const aliveSince = getFastSessionAliveTimestamp(runtime, authenticated);
         rows.set(sessionId, {
             ...existing,
             ID: sessionId,
@@ -13702,24 +13582,61 @@ function buildFastLocalSessionListSnapshot() {
     }
     return [...rows.values()].sort((a, b) => String(a.Name || '').localeCompare(String(b.Name || '')));
 }
+const sessionListStatusRefreshPending = new Set();
+function scheduleSessionListAuthenticatedStatusRefresh(sessionId, session, socket, reason) {
+    const id = String(sessionId || '').trim();
+    if (!id || !session || !socket || session.adminDeletionInProgress === true || sessionListStatusRefreshPending.has(id)) return;
+    sessionListStatusRefreshPending.add(id);
+    setImmediate(() => {
+        if (activeSessions.get(id) !== session || session.sock !== socket || session.adminDeletionInProgress === true || !isAuthenticatedSocketOperational(session, socket)) {
+            sessionListStatusRefreshPending.delete(id);
+            return;
+        }
+        void restoreAuthenticatedSessionRuntimeStatus(id, session, socket, reason).catch(error => {
+            console.warn('[sessions-list-background-status-refresh-failed]', { sessionId: id, error: error?.message || String(error) });
+        }).finally(() => sessionListStatusRefreshPending.delete(id));
+    });
+}
+function getSafeSessionListSnapshotFallback() {
+    try {
+        return buildFastLocalSessionListSnapshot();
+    } catch (error) {
+        console.warn('[sessions-list-local-fallback-failed]', { error: error?.message || String(error) });
+        return Array.isArray(sessionListSnapshotCache) ? sessionListSnapshotCache.map(row => ({ ...row })) : [];
+    }
+}
 async function buildSessionListSnapshot() {
     const now = Date.now();
-    if (sessionListSnapshotCache && now - sessionListSnapshotCacheAt < SESSION_LIST_SNAPSHOT_CACHE_TTL_MS && sessionListSnapshotCacheInvalidationAt <= sessionListSnapshotCacheAt) return buildFastLocalSessionListSnapshot();
+    if (sessionListSnapshotCache && now - sessionListSnapshotCacheAt < SESSION_LIST_SNAPSHOT_CACHE_TTL_MS && sessionListSnapshotCacheInvalidationAt <= sessionListSnapshotCacheAt) return getSafeSessionListSnapshotFallback();
     if (!sessionListSnapshotPromise) {
-        sessionListSnapshotPromise = buildSessionListSnapshotUncached().then(sessions => {
-            sessionListSnapshotCache = sessions;
-            sessionListSnapshotCacheAt = Date.now();
-            return sessions;
+        sessionListSnapshotPromise = Promise.resolve().then(() => buildSessionListSnapshotUncached()).then(sessions => {
+            if (Array.isArray(sessions)) {
+                sessionListSnapshotCache = sessions;
+                sessionListSnapshotCacheAt = Date.now();
+                return sessions;
+            }
+            return getSafeSessionListSnapshotFallback();
+        }).catch(error => {
+            console.warn('[sessions-list-database-refresh-failed]', { error: error?.message || String(error), hasCachedSnapshot: Array.isArray(sessionListSnapshotCache), cachedCount: Array.isArray(sessionListSnapshotCache) ? sessionListSnapshotCache.length : 0 });
+            return getSafeSessionListSnapshotFallback();
         }).finally(() => {
             sessionListSnapshotPromise = null;
         });
     }
+    let result = null;
+    let timer = null;
     const timeout = new Promise(resolve => {
-        const timer = setTimeout(() => resolve(null), SESSION_LIST_DATABASE_WAIT_MS);
+        timer = setTimeout(() => resolve(null), SESSION_LIST_DATABASE_WAIT_MS);
         if (typeof timer.unref === 'function') timer.unref();
     });
-    const result = await Promise.race([sessionListSnapshotPromise, timeout]);
-    return result || buildFastLocalSessionListSnapshot();
+    try {
+        result = await Promise.race([sessionListSnapshotPromise, timeout]);
+    } catch (error) {
+        console.warn('[sessions-list-promise-failed]', { error: error?.message || String(error) });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+    return Array.isArray(result) ? result : getSafeSessionListSnapshotFallback();
 }
 
 app.get('/list', (req, res) => {
@@ -15166,21 +15083,6 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         }
         if (!previousSocketCleanupReady) {
             const pendingSession = activeSessions.get(sessionId);
-            const preservedSocket = pendingSession?.sock || null;
-            const preserveExistingAuthenticatedSocket = !pairingRestartRecovery
-                && !forceClosedSocketRecovery
-                && !!pendingSession
-                && !!preservedSocket
-                && preservedSocket === previousSocketRuntime?.sock
-                && isAuthenticatedSocketOperational(pendingSession, preservedSocket);
-            if (preserveExistingAuthenticatedSocket) {
-                pendingSession.lastRestoreError = String(pendingSession.lastAuthStoreCleanupError || 'signal_auth_store_not_quiescent').slice(0, 220);
-                const restored = await restoreAuthenticatedSessionRuntimeStatus(sessionId, pendingSession, preservedSocket, 'reconnect_cleanup_blocked_while_authenticated_socket_remained_open');
-                if (restored) {
-                    console.warn('[session-reconnect-aborted-live-socket-preserved]', { sessionId, socketKeptOpen: true, authenticatedSocketOperational: true, authStoreCleanupError: String(pendingSession.lastAuthStoreCleanupError || 'signal_auth_store_not_quiescent').slice(0, 180), newSocketCreated: false, action: 'retain_existing_authenticated_socket_and_continue_message_processing' });
-                    return pendingSession;
-                }
-            }
             if (pendingSession) {
                 pendingSession.status = 'reconnexion';
                 pendingSession.active = false;
@@ -15454,11 +15356,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 return undefined;
             }
         });
-        const baileysInboundQueueMonitorAvailable = typeof cachedSignalKeyStore?.getTfbotInboundQueueState === 'function';
-        if (baileysInboundQueueMonitorAvailable) state.getBaileysInboundQueueState = () => cachedSignalKeyStore.getTfbotInboundQueueState();
-        else delete state.getBaileysInboundQueueState;
-        console.info('[baileys-inbound-queue-monitor-attached]', { sessionId, available: baileysInboundQueueMonitorAvailable, action: baileysInboundQueueMonitorAvailable ? 'surveiller_les_files_privees_et_groupes_avant_transfert' : 'utiliser_le_drain_des_evenements_et_transactions_signal' });
-        console.info('[session-reconnect-socket-created]', { sessionId, recovery515: explicit515Restart, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), socketWebSocketReadyState: sock?.ws?.readyState ?? null, signalKeyStoreReused: !!retainedPairingAuthState?.signalKeyStore, baileysInboundQueueMonitorAvailable, startupStage: 'replacement_socket_created' });
+        console.info('[session-reconnect-socket-created]', { sessionId, recovery515: explicit515Restart, credentialsRegistered: state.creds?.registered === true, identityPresent: !!(state.creds?.me?.id || state.creds?.me?.lid), socketWebSocketReadyState: sock?.ws?.readyState ?? null, signalKeyStoreReused: !!retainedPairingAuthState?.signalKeyStore, startupStage: 'replacement_socket_created' });
         startupStage = 'replacement_socket_created';
 
         attachTfbotSignalLidMappingAdapter(sessionId, sock);
@@ -21221,14 +21119,6 @@ async function main() {
         senderKeyIdentityInvalidation: true,
         signalAuthWriteFlush: true
     });
-    if (TFBOT_CLUSTER_TOKEN_MISSING) {
-        tfbotWorkerActive = false;
-        tfbotWorkerState = 'standby';
-        tfbotWorkerStopping = false;
-        httpServer = app.listen(PORT, () => console.log(`[server] listening on ${PORT}; ${TFBOT_CODE_VERSION}; ${TFBOT_LOG_TIME_ZONE}`));
-        console.error('[tfbot-cluster-configuration-incomplete]', { host: TFBOT_CLUSTER_INSTANCE_HOST, tokenConfigured: false, action: 'keep_http_health_endpoints_available_without_connecting_mongodb_or_restoring_whatsapp_sessions' });
-        return;
-    }
     if (TFBOT_CLUSTER_ENABLED) {
         if (!TFBOT_CLUSTER_TOKEN) console.error('[tfbot-cluster-token-missing]', { host: TFBOT_CLUSTER_INSTANCE_HOST || null, action: 'keep_cluster_node_in_standby_without_mongodb_or_session_restore' });
         if (TFBOT_CLUSTER_COORDINATOR_ONLY) {
