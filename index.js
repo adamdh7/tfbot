@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v236.5';
+const TFBOT_CLUSTER_CODE_REVISION = 'v236.6';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2025,7 +2025,7 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, identityChangeNotification: baileysIdentityChangeNotificationPatchStatus, offlineDeliveryRecovery: baileysOfflineDeliveryRecoveryPatchStatus, logAggregation: { coordinatorHost: 'tf.bot.adamdh7.org', localDiskOnly: true, workerRelayEnabled: true, retainedDiskBackfill: true, relayDeduplication: 'sha256-origin-and-line' }, signalSessionAutoRecovery: { enabled: true, threshold: SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD, windowMs: SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS, maxPerHour: SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR }, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'private_and_group_participant_pairwise_sessions_only_group_cipher_sender_key_failures_never_delete_peer_sessions', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_and_not_known_outgoing_echo_even_after_worker_handoff' }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, identityChangeNotification: baileysIdentityChangeNotificationPatchStatus, offlineDeliveryRecovery: baileysOfflineDeliveryRecoveryPatchStatus, logAggregation: { coordinatorHost: 'tf.bot.adamdh7.org', localDiskOnly: true, workerRelayEnabled: true, retainedDiskBackfill: true, relayDeduplication: 'sha256-origin-and-line' }, signalSessionAutoRecovery: { enabled: true, threshold: SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD, windowMs: SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS, maxPerHour: SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR }, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'private_and_group_participant_pairwise_sessions_only_group_cipher_sender_key_failures_never_delete_peer_sessions', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'ascending_worker_order_tfbot3_to_tfbot7', appendCommandPolicy: 'recent_explicit_append_command_with_trusted_timestamp_within_70_seconds_and_standard_sender_authorization_not_known_outgoing_echo' }) });
 enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, offlineDeliveryRecovery: baileysOfflineDeliveryRecoveryPatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
@@ -2262,8 +2262,8 @@ async function restartSessionAfterSignalFailureBurst(sessionId, burst) {
     if (activeSessions.get(sessionId) !== runtime || runtime.sock !== socket) throw new Error('signal_auto_recovery_socket_changed');
     const ownerCollection = db.collection('session_owners');
     const ownerFilter = { sessionId };
-    if (TFBOT_CLUSTER_ENABLED) ownerFilter.ownerInstanceId = TFBOT_CLUSTER_INSTANCE_ID;
-    const owner = await ownerCollection.findOne(ownerFilter, { projection: { signalAutoRecoveryWindowAt: 1, signalAutoRecoveryAttempts: 1, signalAutoRecoveryCooldownUntil: 1, ownerInstanceId: 1, reauthRequired: 1, credentialsRevoked: 1, whatsappForbidden: 1 } });
+
+    const owner = await ownerCollection.findOne(ownerFilter, { projection: { signalAutoRecoveryWindowAt: 1, signalAutoRecoveryAttempts: 1, signalAutoRecoveryCooldownUntil: 1, reauthRequired: 1, credentialsRevoked: 1, whatsappForbidden: 1 } });
     if (!owner || owner.reauthRequired === true || owner.credentialsRevoked === true || owner.whatsappForbidden === true) throw new Error('signal_auto_recovery_owner_not_eligible');
     const now = Date.now();
     const windowAt = owner.signalAutoRecoveryWindowAt ? new Date(owner.signalAutoRecoveryWindowAt).getTime() : 0;
@@ -2520,7 +2520,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v236.5-baileys-724-offline-ingestion-coordinator-logs';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v236.6-process-fenced-restore-ascending-workers';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = String(process.env.TFBOT_REQUEST_TOKEN || 'Bot (tfbot)').trim();
@@ -2534,18 +2534,15 @@ const TFBOT_ROUTER_ACTIVE_FAILURE_THRESHOLD = 1;
 const TFBOT_ROUTER_PREPARE_TIMEOUT_MS = Math.max(9000, Math.min(20000, Number(process.env.TFBOT_ROUTER_PREPARE_TIMEOUT_MS || 14000)));
 const TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS = Math.max(45000, Math.min(120000, Number(process.env.TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS || 90000)));
 const TFBOT_ROUTER_DRAIN_TIMEOUT_MS = Math.max(3000, Math.min(12000, Number(process.env.TFBOT_ROUTER_DRAIN_TIMEOUT_MS || 7000)));
-const TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS = Math.max(30000, Math.min(600000, Number(process.env.TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS || 120000)));
 const tfbotCoordinatorActiveProbeFailures = new Map();
-const tfbotCoordinatorCandidateFailures = new Map();
 const TFBOT_ROUTER_STATE_ID = 'active-domain';
-const TFBOT_PRIMARY_DOMAIN = Object.freeze({ host: 'tfbot7.onrender.com', url: 'https://tfbot7.onrender.com', priority: 0 });
 const TFBOT_COORDINATOR_HOST = 'tf.bot.adamdh7.org';
 const TFBOT_ROUTER_SERVING_DOMAINS = Object.freeze([
-    TFBOT_PRIMARY_DOMAIN,
-    { host: 'tfbot3.onrender.com', url: 'https://tfbot3.onrender.com', priority: 1 },
-    { host: 'tfbot4.onrender.com', url: 'https://tfbot4.onrender.com', priority: 2 },
-    { host: 'tfbot5.onrender.com', url: 'https://tfbot5.onrender.com', priority: 3 },
-    { host: 'tfbot6.onrender.com', url: 'https://tfbot6.onrender.com', priority: 4 }
+    { host: 'tfbot3.onrender.com', url: 'https://tfbot3.onrender.com' },
+    { host: 'tfbot4.onrender.com', url: 'https://tfbot4.onrender.com' },
+    { host: 'tfbot5.onrender.com', url: 'https://tfbot5.onrender.com' },
+    { host: 'tfbot6.onrender.com', url: 'https://tfbot6.onrender.com' },
+    { host: 'tfbot7.onrender.com', url: 'https://tfbot7.onrender.com' }
 ]);
 const TFBOT_ROUTER_DOMAIN_BY_HOST = new Map(TFBOT_ROUTER_SERVING_DOMAINS.map(item => [item.host, item]));
 function normalizeTfbotHost(value) {
@@ -2628,7 +2625,6 @@ let tfbotActiveDomainCache = null;
 let tfbotActiveDomainCacheAt = 0;
 let tfbotCoordinatorSelectionCache = null;
 let tfbotCoordinatorSelectionAt = 0;
-let tfbotCoordinatorFallbackCursor = 0;
 let tfbotCoordinatorLastProbeHost = '';
 let tfbotCoordinatorActiveProbeAt = 0;
 let tfbotCoordinatorSelectionPromise = null;
@@ -2755,7 +2751,6 @@ const authWriteFailures = new Map();
 const groupMetadataFetchPromises = new Map();
 const sessionRuntimeLockTimers = new Map();
 const sessionRuntimeLockTokens = new Map();
-const previousDeploymentSessionTakeoverOwners = new Map();
 const sessionRuntimeLockLeaseUntil = new Map();
 const sessionFenceClosureInFlight = new Set();
 const workerDrainingSessionIds = new Set();
@@ -3394,7 +3389,6 @@ function cleanupSessionVolatileCaches(sessionId) {
     for (const key of [...outgoingTextEchoCache.keys()]) if (key.startsWith(`${id}:`)) outgoingTextEchoCache.delete(key);
     for (let index = recentMsgsCache.length - 1; index >= 0; index--) if (recentMsgsCache[index]?.sessionId === id) recentMsgsCache.splice(index, 1);
     for (const key of [...processedLocalCache]) if (key.startsWith(`${id}:`)) processedLocalCache.delete(key);
-    previousDeploymentSessionTakeoverOwners.delete(id);
     sessionLockRetryAttempts.delete(id);
     for (const key of [...signalRecoveryCounters.keys()]) if (key.startsWith(`${id}:`)) signalRecoveryCounters.delete(key);
     for (const key of [...signalRecoveryCooldowns.keys()]) if (key.startsWith(`${id}:`)) signalRecoveryCooldowns.delete(key);
@@ -4372,30 +4366,33 @@ function queueMessage(executeFn, delayMs = 150, queueKey = null, partitionKey = 
 }
 
 async function claimMessageForProcessing(sessionId, messageId, remoteJid = '', accountIdentity = '', upsertType = 'notify') {
-    if (!sessionId || !messageId) return false;
-    if (!db) return false;
+    if (!sessionId || !messageId || !db) return false;
     const normalizedChat = String(remoteJid || 'unknown-chat').trim();
     const normalizedMessageId = String(messageId || '').trim();
-    const accountScope = getTfbotAccountMessageClaimScope(sessionId, accountIdentity);
-    const accountScopeHash = shortLogHash(accountScope);
+    const accountScopeHash = shortLogHash(getTfbotAccountMessageClaimScope(sessionId, accountIdentity));
     const documentId = `${accountScopeHash}:${normalizedMessageId}`;
     const now = Date.now();
     const leaseUntil = new Date(now + MESSAGE_PROCESSING_LEASE_MS);
+    const workerHost = TFBOT_CLUSTER_INSTANCE_HOST || 'local';
+    const workerGeneration = String(tfbotWorkerSelectionGeneration || 'local');
+    const workerReleaseId = String(TFBOT_CODE_RELEASE_ID || 'local');
+    const processFence = processInstanceId;
     const reclaimConditions = [
         { status: { $exists: false } },
         { status: 'retryable' },
-        { status: 'processing', leaseUntil: { $lte: new Date(now) } }
+        { status: 'processing', leaseUntil: { $lte: new Date(now) } },
+        { status: 'processing', sessionId, $or: [
+            { claimWorkerHost: { $ne: workerHost } },
+            { claimWorkerGeneration: { $ne: workerGeneration } },
+            { claimWorkerReleaseId: { $ne: workerReleaseId } },
+            { claimProcessFence: { $ne: processFence } }
+        ] }
     ];
-    const previousOwnerInstanceId = previousDeploymentSessionTakeoverOwners.get(sessionId);
-    if (previousOwnerInstanceId) {
-        const escapedOwnerId = previousOwnerInstanceId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        reclaimConditions.push({ status: 'processing', sessionId, claimOwner: { $regex: `^${escapedOwnerId}-` } });
-    }
     try {
         const result = await db.collection('processed_messages').updateOne(
             { _id: documentId, $or: reclaimConditions },
             {
-                $set: { sessionId, accountScopeHash, messageId: normalizedMessageId, remoteJid: normalizedChat, upsertType: String(upsertType || 'notify'), status: 'processing', claimOwner: processInstanceId, claimedAt: new Date(now), leaseUntil, ts: now, expireAt: new Date(now + PROCESSED_MESSAGE_RETENTION_MS) },
+                $set: { sessionId, accountScopeHash, messageId: normalizedMessageId, remoteJid: normalizedChat, upsertType: String(upsertType || 'notify'), status: 'processing', claimOwner: processInstanceId, claimProcessFence: processFence, claimWorkerHost: workerHost, claimWorkerGeneration: workerGeneration, claimWorkerReleaseId: workerReleaseId, claimedAt: new Date(now), leaseUntil, ts: now, expireAt: new Date(now + PROCESSED_MESSAGE_RETENTION_MS) },
                 $inc: { attempts: 1 }
             },
             { upsert: true, writeConcern: { w: 'majority', wtimeout: 10000 } }
@@ -5135,7 +5132,7 @@ async function reportTfbotWorkerSendFailure(sessionId, error) {
     const now = new Date();
     if (db && sessionId) {
         await db.collection('session_owners').updateOne(
-            { sessionId, ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID },
+            { sessionId },
             { $set: { lastSendFailureAt: now, lastSendFailureKind: failureKind, lastSendFailureHash: shortLogHash(message), updatedAt: now } }
         ).catch(databaseError => console.warn('[session-send-failure-record-failed]', { sessionId, error: databaseError?.message || String(databaseError) }));
     }
@@ -6766,36 +6763,29 @@ async function closeSessionSocketWithoutAuthFlush(sessionId, reason, options = {
 
 async function acquireSessionRuntimeLock(sessionId) {
     if (!db) throw new Error('mongo_not_connected');
+    if (TFBOT_CLUSTER_ENABLED && (TFBOT_CLUSTER_COORDINATOR_ONLY || !tfbotWorkerActive || tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST || !tfbotWorkerSelectionGeneration)) return false;
     const now = new Date();
+    const leaseUntil = new Date(Date.now() + SESSION_RUNTIME_LOCK_LEASE_MS);
+    const fence = { workerHost: TFBOT_CLUSTER_INSTANCE_HOST || 'local', workerGeneration: String(tfbotWorkerSelectionGeneration || 'local'), workerReleaseId: String(TFBOT_CODE_RELEASE_ID || 'local') };
     const currentToken = sessionRuntimeLockTokens.get(sessionId);
-    if (!currentToken) {
-        const activeWithoutToken = activeSessions.get(sessionId);
-        if (activeWithoutToken?.sock) {
-            await closeSessionSocketWithoutAuthFlush(sessionId, 'active_socket_missing_session_fencing_token');
-            return false;
-        }
+    const activeRuntime = activeSessions.get(sessionId);
+    if (!currentToken && activeRuntime?.sock) {
+        await closeSessionSocketWithoutAuthFlush(sessionId, 'active_socket_missing_session_fencing_token');
+        return false;
     }
     if (currentToken) {
-        const existing = await db.collection('session_runtime_locks').findOne(
+        const renewed = await db.collection('session_runtime_locks').updateOne(
             { _id: sessionId, owner: processInstanceId, lockToken: currentToken, leaseUntil: { $gt: now } },
-            { projection: { leaseUntil: 1 } }
+            { $set: { leaseUntil, updatedAt: now, ...fence } }
         ).catch(() => null);
-        if (existing) {
-            const leaseUntil = new Date(Date.now() + SESSION_RUNTIME_LOCK_LEASE_MS);
-            const renewed = await db.collection('session_runtime_locks').updateOne(
-                { _id: sessionId, owner: processInstanceId, lockToken: currentToken },
-                { $set: { leaseUntil, updatedAt: new Date() } }
-            );
-            if (renewed.matchedCount === 1) {
-                sessionRuntimeLockLeaseUntil.set(sessionId, leaseUntil.getTime());
-                return true;
-            }
+        if (renewed?.matchedCount === 1) {
+            sessionRuntimeLockLeaseUntil.set(sessionId, leaseUntil.getTime());
+            return true;
         }
-        const oldTimer = sessionRuntimeLockTimers.get(sessionId);
-        if (oldTimer) clearInterval(oldTimer);
+        const timer = sessionRuntimeLockTimers.get(sessionId);
+        if (timer) clearInterval(timer);
         sessionRuntimeLockTimers.delete(sessionId);
-        const currentSession = activeSessions.get(sessionId);
-        if (currentSession?.sock) {
+        if (activeRuntime?.sock) {
             await closeSessionSocketWithoutAuthFlush(sessionId, 'session_lock_token_unverifiable_during_reacquire');
             return false;
         }
@@ -6803,64 +6793,52 @@ async function acquireSessionRuntimeLock(sessionId) {
         sessionRuntimeLockLeaseUntil.delete(sessionId);
     }
     if (sessionFenceClosureInFlight.has(sessionId)) return false;
-    let previousOwnerInstanceId = previousDeploymentSessionTakeoverOwners.get(sessionId) || '';
-    if (TFBOT_CLUSTER_ENABLED && !previousOwnerInstanceId) {
-        const ownerRecord = await db.collection('session_owners').findOne({ sessionId }, { projection: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerDeploymentId: 1 } }).catch(() => null);
-        if (isPreviousDeploymentOwnerOnCurrentHost(ownerRecord)) {
-            previousOwnerInstanceId = String(ownerRecord.ownerInstanceId || '');
-            previousDeploymentSessionTakeoverOwners.set(sessionId, previousOwnerInstanceId);
-        }
-    }
     const lockToken = crypto.randomUUID();
-    const leaseUntil = new Date(Date.now() + SESSION_RUNTIME_LOCK_LEASE_MS);
-    let lockAcquired = false;
-    if (previousOwnerInstanceId) {
-        const previousLock = await db.collection('session_runtime_locks').findOne({ _id: sessionId }, { projection: { owner: 1, lockToken: 1, leaseUntil: 1 } }).catch(() => null);
-        const previousOwnerPrefix = `${previousOwnerInstanceId}-`;
-        if (previousLock?.lockToken && String(previousLock.owner || '').startsWith(previousOwnerPrefix)) {
-            const takeover = await db.collection('session_runtime_locks').updateOne(
-                { _id: sessionId, owner: previousLock.owner, lockToken: previousLock.lockToken },
-                { $set: { owner: processInstanceId, lockToken, leaseUntil, updatedAt: new Date(), acquiredAt: new Date(), handoffFrom: previousLock.owner } }
-            ).catch(error => { throw error; });
-            lockAcquired = takeover.matchedCount === 1;
-            if (lockAcquired) console.warn('[session-runtime-lock-previous-deployment-handoff]', { sessionId, previousOwnerInstanceId, action: 'fence_previous_render_process_and_restore_session_immediately' });
-        }
-    }
-    if (!lockAcquired) {
+    const previous = await db.collection('session_runtime_locks').findOne({ _id: sessionId }, { projection: { owner: 1, lockToken: 1, leaseUntil: 1, workerHost: 1, workerGeneration: 1, workerReleaseId: 1 } }).catch(() => null);
+    let acquired = false;
+    if (previous) {
+        const filter = { _id: sessionId };
+        if (previous.lockToken) filter.lockToken = previous.lockToken;
+        if (previous.owner) filter.owner = previous.owner;
+        const takeover = await db.collection('session_runtime_locks').updateOne(
+            filter,
+            { $set: { owner: processInstanceId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now, ...fence }, $unset: { handoffFrom: 1 } }
+        ).catch(() => null);
+        acquired = takeover?.matchedCount === 1;
+        if (acquired) console.info('[session-runtime-lock-generation-takeover]', { sessionId, previousWorkerHost: previous.workerHost || null, previousGeneration: previous.workerGeneration || null, currentWorkerHost: fence.workerHost, currentGeneration: fence.workerGeneration, previousProcessHash: shortLogHash(previous.owner || ''), action: 'atomically_fence_previous_process_for_selected_worker' });
+    } else {
         try {
             const result = await db.collection('session_runtime_locks').updateOne(
                 { _id: sessionId, $or: [{ leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }] },
-                { $set: { owner: processInstanceId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now } },
+                { $set: { owner: processInstanceId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now, ...fence } },
                 { upsert: true }
             );
-            lockAcquired = result.matchedCount === 1 || result.upsertedCount === 1;
+            acquired = result.matchedCount === 1 || result.upsertedCount === 1;
         } catch (error) {
             if (error?.code !== 11000) throw error;
-            return false;
         }
     }
-    if (!lockAcquired) return false;
+    if (!acquired) return false;
     sessionRuntimeLockTokens.set(sessionId, lockToken);
     sessionRuntimeLockLeaseUntil.set(sessionId, leaseUntil.getTime());
     if (!sessionRuntimeLockTimers.has(sessionId)) {
         let failures = 0;
         let heartbeatRunning = false;
-        let timer;
-        timer = setInterval(async () => {
+        const timer = setInterval(async () => {
             if (heartbeatRunning || serverShuttingDown || tfbotWorkerStopping && !workerDrainingSessionIds.has(sessionId)) return;
             heartbeatRunning = true;
             try {
                 const nextLease = new Date(Date.now() + SESSION_RUNTIME_LOCK_LEASE_MS);
                 const heartbeat = await db.collection('session_runtime_locks').updateOne(
                     { _id: sessionId, owner: processInstanceId, lockToken },
-                    { $set: { leaseUntil: nextLease, updatedAt: new Date() } }
+                    { $set: { leaseUntil: nextLease, updatedAt: new Date(), ...fence } }
                 );
                 if (heartbeat.matchedCount === 1) {
                     failures = 0;
                     sessionRuntimeLockLeaseUntil.set(sessionId, nextLease.getTime());
-                    return;
+                } else {
+                    await closeSessionSocketWithoutAuthFlush(sessionId, 'session_lock_owned_by_another_runtime');
                 }
-                await closeSessionSocketWithoutAuthFlush(sessionId, 'session_lock_owned_by_another_runtime');
             } catch (error) {
                 failures++;
                 console.warn('[session-runtime-lock-heartbeat-failed]', { sessionId, failures, error: error?.message || String(error) });
@@ -6872,7 +6850,7 @@ async function acquireSessionRuntimeLock(sessionId) {
         if (typeof timer.unref === 'function') timer.unref();
         sessionRuntimeLockTimers.set(sessionId, timer);
     }
-    console.info('[session-runtime-lock-acquired]', { sessionId, processInstanceId, leaseMs: SESSION_RUNTIME_LOCK_LEASE_MS, fencingToken: shortLogHash(lockToken) });
+    console.info('[session-runtime-lock-acquired]', { sessionId, processInstanceId, leaseMs: SESSION_RUNTIME_LOCK_LEASE_MS, workerHost: fence.workerHost, generation: fence.workerGeneration, fencingToken: shortLogHash(lockToken) });
     return true;
 }
 
@@ -7194,7 +7172,8 @@ async function acquireAccountRuntimeLock(sessionId, identityValue, identityAlias
     const requestedKeys = getAccountRuntimeLockKeys(identityValue, identityAliases);
     if (!requestedKeys.length) return { acquired: true, accountPhone: null, accountKeys: [], reason: 'account_identity_unavailable' };
     if (!db) throw new Error('mongo_not_connected');
-
+    if (TFBOT_CLUSTER_ENABLED && (TFBOT_CLUSTER_COORDINATOR_ONLY || !tfbotWorkerActive || tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST || !tfbotWorkerSelectionGeneration)) return { acquired: false, accountPhone: requestedKeys[0], accountKeys: requestedKeys, reason: 'worker_not_selected' };
+    const fence = { workerHost: TFBOT_CLUSTER_INSTANCE_HOST || 'local', workerGeneration: String(tfbotWorkerSelectionGeneration || 'local'), workerReleaseId: String(TFBOT_CODE_RELEASE_ID || 'local') };
     const previousEntries = sessionAccountRuntimeLockEntries.get(sessionId) || (() => {
         const key = sessionAccountRuntimeLocks.get(sessionId);
         const token = sessionAccountRuntimeLockTokens.get(sessionId);
@@ -7205,88 +7184,65 @@ async function acquireAccountRuntimeLock(sessionId, identityValue, identityAlias
     const newlyAcquired = [];
     const now = new Date();
     const leaseUntil = new Date(Date.now() + SESSION_RUNTIME_LOCK_LEASE_MS);
-
     const releaseNewlyAcquired = async () => {
-        for (const entry of newlyAcquired) {
-            await db.collection('session_account_runtime_locks').deleteOne({
-                _id: entry.key,
-                owner: processInstanceId,
-                sessionId,
-                lockToken: entry.token
-            }).catch(() => {});
-        }
+        for (const entry of newlyAcquired) await db.collection('session_account_runtime_locks').deleteOne({ _id: entry.key, owner: processInstanceId, sessionId, lockToken: entry.token }).catch(() => {});
     };
-
     for (const accountKey of requestedKeys) {
         const previous = previousByKey.get(accountKey);
         if (previous?.token) {
-            const existing = await db.collection('session_account_runtime_locks').findOne(
+            const renewed = await db.collection('session_account_runtime_locks').updateOne(
                 { _id: accountKey, owner: processInstanceId, sessionId, lockToken: previous.token, leaseUntil: { $gt: now } },
-                { projection: { leaseUntil: 1 } }
+                { $set: { leaseUntil, updatedAt: now, ...fence } }
             ).catch(() => null);
-            if (existing) {
-                const renewed = await db.collection('session_account_runtime_locks').updateOne(
-                    { _id: accountKey, owner: processInstanceId, sessionId, lockToken: previous.token, leaseUntil: { $gt: now } },
-                    { $set: { leaseUntil, updatedAt: new Date() } }
-                ).catch(() => null);
-                if (renewed?.matchedCount === 1) {
-                    acquiredEntries.push({ key: accountKey, token: previous.token, leaseUntil: leaseUntil.getTime() });
-                    continue;
+            if (renewed?.matchedCount === 1) {
+                acquiredEntries.push({ key: accountKey, token: previous.token, leaseUntil: leaseUntil.getTime() });
+                continue;
+            }
+        }
+        const lockToken = crypto.randomUUID();
+        const holder = await db.collection('session_account_runtime_locks').findOne({ _id: accountKey }, { projection: { owner: 1, sessionId: 1, lockToken: 1, leaseUntil: 1, workerHost: 1, workerGeneration: 1 } }).catch(() => null);
+        let acquired = false;
+        const duplicateHolder = holder?.sessionId && holder.sessionId !== sessionId
+            ? await db.collection('session_owners').findOne({ sessionId: holder.sessionId, connectionStatus: 'duplicate_account', duplicateAccountOf: sessionId }, { projection: { sessionId: 1, duplicateAccountOf: 1 } }).catch(() => null)
+            : null;
+        const generationChanged = !!holder && (String(holder.workerHost || '') !== String(fence.workerHost || '') || String(holder.workerGeneration || '') !== String(fence.workerGeneration || '') || String(holder.workerReleaseId || '') !== String(fence.workerReleaseId || ''));
+        if ((holder?.sessionId === sessionId || duplicateHolder || generationChanged) && holder?.lockToken) {
+            const takeover = await db.collection('session_account_runtime_locks').updateOne(
+                { _id: accountKey, sessionId: holder.sessionId, owner: holder.owner, lockToken: holder.lockToken },
+                { $set: { owner: processInstanceId, sessionId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now, ...fence } }
+            ).catch(() => null);
+            acquired = takeover?.matchedCount === 1;
+            if (acquired) console.info('[session-account-lock-generation-takeover]', { sessionId, accountKeyHash: shortLogHash(accountKey), previousSessionId: holder.sessionId || null, previousWorkerHost: holder.workerHost || null, previousGeneration: holder.workerGeneration || null, currentWorkerHost: fence.workerHost, currentGeneration: fence.workerGeneration, takeoverReason: generationChanged ? 'selected_worker_generation_changed' : duplicateHolder ? 'verified_duplicate_account_promoted' : 'same_session_reacquire' });
+        } else if (!holder || !holder.sessionId || new Date(holder.leaseUntil || 0).getTime() <= now.getTime()) {
+            try {
+                const result = await db.collection('session_account_runtime_locks').updateOne(
+                    { _id: accountKey, $or: [{ leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }, { sessionId: { $exists: false } }] },
+                    { $set: { owner: processInstanceId, sessionId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now, ...fence } },
+                    { upsert: true }
+                );
+                acquired = result.matchedCount === 1 || result.upsertedCount === 1;
+            } catch (error) {
+                if (error?.code !== 11000) {
+                    await releaseNewlyAcquired();
+                    throw error;
                 }
             }
         }
-
-        const lockToken = crypto.randomUUID();
-        let accountLockAcquired = false;
-        try {
-            const result = await db.collection('session_account_runtime_locks').updateOne(
-                { _id: accountKey, $or: [{ leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }] },
-                { $set: { owner: processInstanceId, sessionId, lockToken, leaseUntil, updatedAt: now, acquiredAt: now } },
-                { upsert: true }
-            );
-            accountLockAcquired = result.matchedCount === 1 || result.upsertedCount === 1;
-        } catch (error) {
-            if (error?.code !== 11000) {
-                await releaseNewlyAcquired();
-                throw error;
-            }
+        if (!acquired) {
+            await releaseNewlyAcquired();
+            return { acquired: false, accountPhone: requestedKeys[0], accountKeys: requestedKeys, conflictingKey: accountKey, holderSessionId: holder?.sessionId || null, holderProcess: holder?.owner || null, leaseUntil: holder?.leaseUntil || null };
         }
-        if (!accountLockAcquired) {
-            const holder = await db.collection('session_account_runtime_locks').findOne({ _id: accountKey }, { projection: { owner: 1, sessionId: 1, lockToken: 1, leaseUntil: 1 } }).catch(() => null);
-            const previousOwnerInstanceId = previousDeploymentSessionTakeoverOwners.get(sessionId) || '';
-            const previousOwnerPrefix = previousOwnerInstanceId ? `${previousOwnerInstanceId}-` : '';
-            if (previousOwnerPrefix && holder?.sessionId === sessionId && holder?.lockToken && String(holder.owner || '').startsWith(previousOwnerPrefix)) {
-                const takeover = await db.collection('session_account_runtime_locks').updateOne(
-                    { _id: accountKey, owner: holder.owner, sessionId, lockToken: holder.lockToken },
-                    { $set: { owner: processInstanceId, sessionId, lockToken, leaseUntil, updatedAt: new Date(), acquiredAt: new Date(), handoffFrom: holder.owner } }
-                );
-                accountLockAcquired = takeover.matchedCount === 1;
-                if (accountLockAcquired) console.warn('[session-account-runtime-lock-previous-deployment-handoff]', { sessionId, accountKeyHash: shortLogHash(accountKey), previousOwnerInstanceId, action: 'transfer_only_the_same_session_account_lock' });
-            }
-            if (!accountLockAcquired) {
-                await releaseNewlyAcquired();
-                return { acquired: false, accountPhone: requestedKeys[0], accountKeys: requestedKeys, conflictingKey: accountKey, holderSessionId: holder?.sessionId || null, holderOwner: holder?.owner || null, leaseUntil: holder?.leaseUntil || null };
-            }
-        }
-        const createdEntry = { key: accountKey, token: lockToken, leaseUntil: leaseUntil.getTime() };
-        acquiredEntries.push(createdEntry);
-        newlyAcquired.push(createdEntry);
+        const entry = { key: accountKey, token: lockToken, leaseUntil: leaseUntil.getTime() };
+        acquiredEntries.push(entry);
+        newlyAcquired.push(entry);
     }
-
     const nextKeySet = new Set(requestedKeys);
     for (const oldEntry of previousEntries) {
-        if (nextKeySet.has(oldEntry.key)) continue;
-        if (!oldEntry?.key || !oldEntry?.token) continue;
-        await db.collection('session_account_runtime_locks').deleteOne({
-            _id: oldEntry.key,
-            owner: processInstanceId,
-            sessionId,
-            lockToken: oldEntry.token
-        }).catch(() => {});
+        if (nextKeySet.has(oldEntry.key) || !oldEntry?.key || !oldEntry?.token) continue;
+        await db.collection('session_account_runtime_locks').deleteOne({ _id: oldEntry.key, owner: processInstanceId, sessionId, lockToken: oldEntry.token }).catch(() => {});
     }
-
     activateAccountRuntimeLockState(sessionId, acquiredEntries, requestedKeys, leaseUntil.getTime());
-    console.info('[session-account-runtime-lock-acquired]', { sessionId, accountKeyCount: requestedKeys.length, accountKeyHashes: requestedKeys.map(shortLogHash), processInstanceId, leaseMs: SESSION_RUNTIME_LOCK_LEASE_MS, fencingTokens: acquiredEntries.map(entry => shortLogHash(entry.token)) });
+    console.info('[session-account-runtime-lock-acquired]', { sessionId, accountKeyCount: requestedKeys.length, accountKeyHashes: requestedKeys.map(shortLogHash), processInstanceId, workerHost: fence.workerHost, generation: fence.workerGeneration, leaseMs: SESSION_RUNTIME_LOCK_LEASE_MS, fencingTokens: acquiredEntries.map(entry => shortLogHash(entry.token)) });
     return { acquired: true, accountPhone: requestedKeys[0], accountKeys: requestedKeys, reason: 'account_locks_acquired' };
 }
 
@@ -8276,8 +8232,6 @@ async function deleteMongoSession(sessionId) {
         if (!db || !sessionId) throw new Error('session_delete_database_or_id_unavailable');
         const now = new Date();
         const ownerRecord = await db.collection('session_owners').findOne({ sessionId }).catch(() => null);
-        const ownerLeaseUntil = new Date(ownerRecord?.ownerLeaseUntil || 0).getTime();
-        if (TFBOT_CLUSTER_ENABLED && ownerRecord?.ownerInstanceId && ownerRecord.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > now.getTime()) throw new Error('session_delete_blocked_by_foreign_owner_lease');
         const [foreignSessionLock, foreignAccountLock] = await Promise.all([
             db.collection('session_runtime_locks').findOne({ _id: sessionId, owner: { $ne: processInstanceId }, leaseUntil: { $gt: now } }, { projection: { owner: 1 } }).catch(() => null),
             db.collection('session_account_runtime_locks').findOne({ sessionId, owner: { $ne: processInstanceId }, leaseUntil: { $gt: now } }, { projection: { owner: 1 } }).catch(() => null)
@@ -8596,9 +8550,6 @@ async function expireUnregisteredPairingSession(owner, source = 'pairing_challen
             return { removed: false, preserved: true, reason: previouslyOpened ? 'previously_connected_account' : 'authenticated_account_waiting_for_first_open' };
         }
         const now = Date.now();
-        const ownerLeaseUntil = new Date(liveOwner.ownerLeaseUntil || 0).getTime();
-        const previousDeploymentOwner = isPreviousDeploymentOwnerOnCurrentHost(liveOwner);
-        if (TFBOT_CLUSTER_ENABLED && liveOwner.ownerInstanceId && liveOwner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > now && !previousDeploymentOwner) return { removed: false, reason: 'foreign_owner_lease_active' };
         const [sessionLock, accountLock] = await Promise.all([
             db.collection('session_runtime_locks').findOne({ _id: sessionId, leaseUntil: { $gt: new Date(now) } }, { projection: { owner: 1 } }).catch(() => null),
             db.collection('session_account_runtime_locks').findOne({ sessionId, leaseUntil: { $gt: new Date(now) } }, { projection: { owner: 1 } }).catch(() => null)
@@ -8623,7 +8574,6 @@ async function expireUnregisteredPairingSession(owner, source = 'pairing_challen
         if (pairingSessionsBeingExpired.has(sessionId)) return { removed: false, pending: true, reason: 'pairing_cleanup_already_in_progress' };
         pairingSessionsBeingExpired.add(sessionId);
         authWritesFenced = true;
-        if (previousDeploymentOwner) await ownerCol.updateOne({ sessionId }, { $unset: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerDeploymentId: 1, ownerLeaseUntil: 1 } }).catch(() => {});
         clearPairingChallengeTimer(sessionId);
         const reconnectTimer = reconnectTimers.get(sessionId);
         if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -8711,7 +8661,7 @@ function schedulePairingChallengeExpiry(sessionId, challengeStartedAt, source = 
     const timer = setTimeout(async () => {
         pairingChallengeTimers.delete(sessionId);
         try {
-            const owner = await db.collection('session_owners').findOne({ sessionId }, { projection: { createdAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, everConnected: 1, everAuthenticated: 1, socketAuthenticated: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, ownerDeploymentId: 1, ownerLeaseUntil: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, connectedSince: 1, socketAuthenticatedAt: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, AccountJid: 1, OwnerLid: 1, Number: 1, PairingNumber: 1, format: 1, Format: 1 } }).catch(() => null);
+            const owner = await db.collection('session_owners').findOne({ sessionId }, { projection: { createdAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, everConnected: 1, everAuthenticated: 1, socketAuthenticated: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, connectedSince: 1, socketAuthenticatedAt: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, AccountJid: 1, OwnerLid: 1, Number: 1, PairingNumber: 1, format: 1, Format: 1 } }).catch(() => null);
             if (!owner) return;
             const runtime = activeSessions.get(sessionId);
             if (hasEstablishedWhatsAppAccount(owner, runtime, runtime?.authState?.creds || null)) return;
@@ -8742,11 +8692,9 @@ function schedulePairingChallengeExpiry(sessionId, challengeStartedAt, source = 
 async function retireRevokedWhatsAppSession(sessionId, reason = 'whatsapp_reauthentication_required') {
     if (!db || !sessionId) return { retired: false, reason: 'database_or_session_unavailable' };
     const ownerCollection = db.collection('session_owners');
-    const owner = await ownerCollection.findOne({ sessionId }, { projection: { reauthRequired: 1, connectionStatus: 1, ownerInstanceId: 1, ownerLeaseUntil: 1, lastAuthFailure: 1, lastDisconnectReason: 1, format: 1, Format: 1 } }).catch(() => null);
+    const owner = await ownerCollection.findOne({ sessionId }, { projection: { reauthRequired: 1, connectionStatus: 1, lastAuthFailure: 1, lastDisconnectReason: 1, format: 1, Format: 1 } }).catch(() => null);
     if (!owner || owner.reauthRequired !== true || String(owner.connectionStatus || '').toLowerCase() !== 'reauth_required') return { retired: false, reason: 'session_no_longer_requires_reauthentication' };
     const now = Date.now();
-    const ownerLeaseUntil = new Date(owner.ownerLeaseUntil || 0).getTime();
-    if (TFBOT_CLUSTER_ENABLED && owner.ownerInstanceId && owner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > now) return { retired: false, reason: 'foreign_owner_lease_active' };
     const [sessionLock, accountLock] = await Promise.all([
         db.collection('session_runtime_locks').findOne({ _id: sessionId, leaseUntil: { $gt: new Date(now) } }, { projection: { owner: 1 } }).catch(() => null),
         db.collection('session_account_runtime_locks').findOne({ sessionId, leaseUntil: { $gt: new Date(now) } }, { projection: { owner: 1 } }).catch(() => null)
@@ -8783,7 +8731,7 @@ async function retireRevokedWhatsAppSession(sessionId, reason = 'whatsapp_reauth
             };
             const recovered = await ownerCollection.updateOne(
                 { sessionId, reauthRequired: true, connectionStatus: 'reauth_required' },
-                { $set: recoverySet, $unset: { credentialsRevokedAt: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, ownerLeaseUntil: 1 } }
+                { $set: recoverySet, $unset: { credentialsRevokedAt: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, lastRestoreError: 1, lastRestoreErrorHash: 1 } }
             );
             if (recovered.matchedCount) {
                 await releaseSessionRuntimeLock(sessionId).catch(() => {});
@@ -8835,7 +8783,7 @@ function scheduleExplicitLogoutDeletion(sessionId, logoutAt, reason = 'logged_ou
     const timer = setTimeout(async () => {
         explicitLogoutDeletionTimers.delete(sessionId);
         try {
-            const owner = await db.collection('session_owners').findOne({ sessionId }, { projection: { reauthRequired: 1, connectionStatus: 1, lastAuthFailureAt: 1, ownerInstanceId: 1, ownerLeaseUntil: 1 } }).catch(() => null);
+            const owner = await db.collection('session_owners').findOne({ sessionId }, { projection: { reauthRequired: 1, connectionStatus: 1, lastAuthFailureAt: 1 } }).catch(() => null);
             if (!owner || owner.reauthRequired !== true || String(owner.connectionStatus || '').toLowerCase() !== 'reauth_required') return;
             const savedLogoutAt = new Date(owner.lastAuthFailureAt || 0).getTime();
             if (!Number.isFinite(savedLogoutAt) || Math.abs(savedLogoutAt - expectedAt) > 1500) return;
@@ -9102,8 +9050,6 @@ async function retireDuplicateAccountSession(sourceSessionId, targetSessionId, r
     if (sourceRuntimeLock && sourceRuntimeLock.owner !== processInstanceId) return { retired: false, reason: 'source_runtime_owned_by_another_instance' };
     const sourceAccountLocks = await db.collection('session_account_runtime_locks').find({ sessionId: sourceSessionId, leaseUntil: { $gt: now } }, { projection: { _id: 1, owner: 1, lockToken: 1, leaseUntil: 1 } }).toArray();
     if (sourceAccountLocks.some(lock => lock.owner !== processInstanceId)) return { retired: false, reason: 'source_account_lock_owned_by_another_instance' };
-    const sourceOwnerLease = new Date(sourceOwner.ownerLeaseUntil || 0).getTime();
-    if (TFBOT_CLUSTER_ENABLED && sourceOwner.ownerInstanceId && sourceOwner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && sourceOwnerLease > Date.now() && !isPreviousDeploymentOwnerOnCurrentHost(sourceOwner)) return { retired: false, reason: 'source_owner_lease_active_on_another_worker' };
     if (sourceRuntime?.sock) {
         const runtimePhone = getAuthenticatedPhoneNumber(sourceRuntime.sock.user, sourceRuntime.authState?.creds);
         const runtimeLid = getAuthenticatedLid(sourceRuntime.sock.user, sourceRuntime.authState?.creds);
@@ -10249,26 +10195,6 @@ function renewTfbotWorkerLease() {
     return tfbotWorkerLeaseUntil;
 }
 
-function isPreviousDeploymentOwnerOnCurrentHost(owner) {
-    if (!TFBOT_CLUSTER_ENABLED || !owner || typeof owner !== 'object') return false;
-    const ownerInstanceId = String(owner.ownerInstanceId || '').trim();
-    if (!ownerInstanceId || ownerInstanceId === TFBOT_CLUSTER_INSTANCE_ID) return false;
-    const ownerHost = normalizeTfbotHost(owner.ownerInstanceUrl || '');
-    if (!ownerHost || ownerHost !== TFBOT_CLUSTER_INSTANCE_HOST) return false;
-    const ownerRelease = normalizeTfbotReleaseId(owner.ownerDeploymentId || '');
-    return !ownerRelease || ownerRelease !== normalizeTfbotReleaseId(TFBOT_CODE_RELEASE_ID);
-}
-
-function getClusterSessionOwnerFields() {
-    const now = new Date();
-    return {
-        ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID,
-        ownerInstanceUrl: TFBOT_CLUSTER_INSTANCE_URL || null,
-        ownerDeploymentId: TFBOT_CODE_RELEASE_ID,
-        ownerLeaseUntil: new Date(now.getTime() + TFBOT_CLUSTER_LEASE_MS),
-        ownerUpdatedAt: now
-    };
-}
 
 function normalizeTfbotActiveDomainRecord(record, source = 'mongodb') {
     const host = normalizeTfbotHost(record?.activeHost || record?.host || '');
@@ -10304,7 +10230,7 @@ async function probeTfbotServingDomain(domain) {
         });
         const healthText = await healthResponse.text().catch(() => '');
         if (/This service has been suspended by its owner/i.test(String(healthText || '').slice(0, 160000))) {
-            console.warn('[tfbot-router-domain-suspended]', { host: domain.host, status: healthResponse.status, reason: 'render_owner_suspension_message', probe: 'authenticated_internal_health', action: 'try_next_domain_in_priority_order' });
+            console.warn('[tfbot-router-domain-suspended]', { host: domain.host, status: healthResponse.status, reason: 'render_owner_suspension_message', probe: 'authenticated_internal_health', action: 'try_next_worker_in_ascending_order' });
             return { ok: false, suspended: true, host: domain.host, url: domain.url, workerActive: false, workerState: 'suspended', checkedAt: new Date(), healthStatus: healthResponse.status, rootStatus: healthResponse.status };
         }
         if (healthResponse.status !== 200) {
@@ -10417,16 +10343,12 @@ async function persistTfbotCoordinatorSelection(selection, state = 'ready') {
     if (!TFBOT_CLUSTER_COORDINATOR_ONLY || !db) return false;
     const now = new Date();
     const host = normalizeTfbotHost(selection?.host || '');
-    const domainCount = Math.max(1, TFBOT_ROUTER_SERVING_DOMAINS.length);
-    const requestedCursor = Number(selection?.fallbackCursor);
-    const fallbackCursor = Number.isInteger(requestedCursor) ? ((requestedCursor % domainCount) + domainCount) % domainCount : tfbotCoordinatorFallbackCursor;
     const lastProbeHost = normalizeTfbotHost(selection?.lastProbeHost || host || tfbotCoordinatorLastProbeHost);
-    tfbotCoordinatorFallbackCursor = fallbackCursor;
     if (lastProbeHost) tfbotCoordinatorLastProbeHost = lastProbeHost;
     try {
         await db.collection('cluster_router').updateOne(
             { _id: TFBOT_ROUTER_STATE_ID },
-            { $set: { activeHost: host, activeUrl: host ? `https://${host}` : '', generation: String(selection?.generation || ''), fallbackCursor, lastProbeHost: lastProbeHost || '', releaseId: TFBOT_CODE_RELEASE_ID, state, checkedAt: now, updatedAt: now, coordinator: TFBOT_COORDINATOR_HOST } },
+            { $set: { activeHost: host, activeUrl: host ? `https://${host}` : '', generation: String(selection?.generation || ''), lastProbeHost: lastProbeHost || '', releaseId: TFBOT_CODE_RELEASE_ID, state, checkedAt: now, updatedAt: now, coordinator: TFBOT_COORDINATOR_HOST } },
             { upsert: true }
         );
         return true;
@@ -10451,16 +10373,10 @@ async function refreshTfbotActiveDomain(force = false) {
             if (!previousSelection && db) {
                 storedRouterState = await db.collection('cluster_router').findOne({ _id: TFBOT_ROUTER_STATE_ID }).catch(() => null);
                 previousSelection = normalizeTfbotActiveDomainRecord(storedRouterState, 'mongodb-active-selection');
-                const storedFallbackCursor = Number(storedRouterState?.fallbackCursor);
-                if (Number.isInteger(storedFallbackCursor)) tfbotCoordinatorFallbackCursor = ((storedFallbackCursor % TFBOT_ROUTER_SERVING_DOMAINS.length) + TFBOT_ROUTER_SERVING_DOMAINS.length) % TFBOT_ROUTER_SERVING_DOMAINS.length;
                 tfbotCoordinatorLastProbeHost = normalizeTfbotHost(storedRouterState?.lastProbeHost || tfbotCoordinatorLastProbeHost);
             }
             const previousHost = normalizeTfbotHost(previousSelection?.host || '');
             const previousIndex = TFBOT_ROUTER_SERVING_DOMAINS.findIndex(item => item.host === previousHost);
-            const fallbackIndex = previousIndex >= 0
-                ? (previousIndex + 1) % TFBOT_ROUTER_SERVING_DOMAINS.length
-                : ((tfbotCoordinatorFallbackCursor % TFBOT_ROUTER_SERVING_DOMAINS.length) + TFBOT_ROUTER_SERVING_DOMAINS.length) % TFBOT_ROUTER_SERVING_DOMAINS.length;
-            const fallbackCursor = fallbackIndex;
             const checked = await Promise.all(TFBOT_ROUTER_SERVING_DOMAINS.map(async domain => ({ domain, health: await probeTfbotServingDomain(domain), preparation: null })));
             const activeCheckedItem = checked.find(item => item.domain.host === previousHost) || null;
             const activeDomainHealth = activeCheckedItem?.health || null;
@@ -10475,48 +10391,23 @@ async function refreshTfbotActiveDomain(force = false) {
                     tfbotCoordinatorActiveProbeFailures.set(previousHost, previousFailure);
                 }
             }
-            if (activeWorkerOperational && previousIndex >= 0 && previousSelection?.generation) {
-                const retainedSelection = {
-                    ...previousSelection,
-                    checkedAt: new Date(),
-                    healthy: true,
-                    httpReachable: true,
-                    lastHttpStatus: Number(activeDomainHealth.healthStatus || 200),
-                    workerActive: activeDomainHealth.workerActive === true || previousSelection.workerActive === true,
-                    workerState: String(activeDomainHealth.workerState || previousSelection.workerState || 'http_responding'),
-                    activeSessionCount: Number(activeDomainHealth.activeSessionCount ?? previousSelection.activeSessionCount ?? 0),
-                    source: 'tfbot-coordinator-current-worker-retained-after-verified-health'
-                };
-                tfbotCoordinatorSelectionCache = retainedSelection;
-                tfbotActiveDomainCache = retainedSelection;
-                tfbotCoordinatorSelectionAt = Date.now();
-                tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                tfbotCoordinatorActiveProbeFailures.delete(previousHost);
-                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'retain_only_after_authenticated_health_release_database_worker_and_generation_are_verified', failbackSuppressed: true, handoffStarted: false });
-                await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
-                return retainedSelection;
-            }
             let selectedItem = null;
             for (const checkedItem of checked) {
                 if (selectedItem) break;
                 const domain = checkedItem.domain;
                 const domainHealth = checkedItem.health;
                 const domainIndex = TFBOT_ROUTER_SERVING_DOMAINS.findIndex(item => item.host === domain.host);
-                const candidateFailure = tfbotCoordinatorCandidateFailures.get(domain.host);
-                if (candidateFailure && Number(candidateFailure.expiresAt || 0) > Date.now() && domain.host !== previousHost) {
-                    console.warn('[tfbot-router-candidate-cooldown-active]', { host: domain.host, failureKind: candidateFailure.failureKind || 'activation_or_preparation_failure', retryAt: new Date(candidateFailure.expiresAt).toISOString() });
-                    continue;
-                }
-                if (candidateFailure && Number(candidateFailure.expiresAt || 0) <= Date.now()) tfbotCoordinatorCandidateFailures.delete(domain.host);
                 if (domainHealth?.ok !== true || domainHealth.suspended) continue;
                 const alreadyOperational = domainHealth.workerActive === true
                     && domainHealth.workerState === 'active'
                     && domainHealth.databasePing === true
                     && domainHealth.activeHost === domain.host
                     && !!domainHealth.generation;
+                let candidateGeneration = alreadyOperational ? String(domainHealth.generation) : '';
                 if (!alreadyOperational) {
                     selectionPhase = `prepare-worker:${domain.host}`;
                     const preparationGeneration = previousHost === domain.host && previousSelection?.generation ? String(previousSelection.generation) : crypto.randomUUID();
+                    candidateGeneration = preparationGeneration;
                     const preparation = await sendTfbotWorkerControl(domain, {
                         host: domain.host,
                         generation: preparationGeneration,
@@ -10524,31 +10415,27 @@ async function refreshTfbotActiveDomain(force = false) {
                     }, 'prepare', TFBOT_ROUTER_PREPARE_TIMEOUT_MS);
                     checkedItem.preparation = preparation ? { ok: preparation.databaseReady === true && preparation.databasePing === true, state: preparation.state || null, releaseId: preparation.releaseId || null } : { ok: false, state: 'unconfirmed' };
                     if (!preparation || preparation.state !== 'prepared' || preparation.databaseReady !== true || preparation.databasePing !== true || !areTfbotReleasesCompatible(preparation.releaseId, TFBOT_CODE_RELEASE_ID)) {
-                        tfbotCoordinatorCandidateFailures.set(domain.host, { expiresAt: Date.now() + TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS, failureKind: 'preparation_failed' });
-                        console.warn('[tfbot-router-candidate-preparation-rejected]', { host: domain.host, healthState: domainHealth.workerState, preparation: checkedItem.preparation, cooldownMs: TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS, action: 'skip_candidate_without_closing_current_worker' });
+                        console.warn('[tfbot-router-candidate-preparation-rejected]', { host: domain.host, healthState: domainHealth.workerState, preparation: checkedItem.preparation, nextCandidate: TFBOT_ROUTER_SERVING_DOMAINS[domainIndex + 1]?.host || null, action: 'continue_in_ascending_worker_order' });
                         continue;
                     }
                 }
-                selectedItem = { domain, health: domainHealth, alreadyOperational };
+                selectedItem = { domain, health: domainHealth, alreadyOperational, generation: candidateGeneration };
                 break;
             }
             if (!selectedItem) {
                 const checkedAt = new Date();
-                const nextFallbackCursor = (fallbackIndex + 1) % TFBOT_ROUTER_SERVING_DOMAINS.length;
-                const lastProbeHost = checked.length ? checked[checked.length - 1].domain.host : TFBOT_ROUTER_SERVING_DOMAINS[fallbackIndex].host;
-                tfbotCoordinatorFallbackCursor = nextFallbackCursor;
+                const lastProbeHost = checked.length ? checked[checked.length - 1].domain.host : '';
                 tfbotCoordinatorLastProbeHost = lastProbeHost;
                 tfbotCoordinatorSelectionCache = null;
                 tfbotActiveDomainCache = null;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor: nextFallbackCursor, lastProbeHost }, 'unavailable');
+                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), lastProbeHost }, 'unavailable');
                 console.error('[tfbot-router-no-serving-domain]', {
                     coordinator: TFBOT_COORDINATOR_HOST,
                     previousActiveHost: previousHost || null,
                     checkedHosts: checked.map(item => item.domain.host),
-                    nextFallbackHost: TFBOT_ROUTER_SERVING_DOMAINS[nextFallbackCursor].host,
-                    fallbackCursor: nextFallbackCursor,
+                    selectionOrder: TFBOT_ROUTER_SERVING_DOMAINS.map(item => item.host),
                     probeResults: checked.map(item => ({ host: item.domain.host, ok: item.health?.ok === true, status: item.health?.healthStatus || item.health?.rootStatus || null, workerState: item.health?.workerState || (item.health?.suspended ? 'suspended' : 'no-response'), workerActive: item.health?.workerActive === true, databasePing: item.health?.databasePing === true, releaseCompatible: item.health?.releaseCompatible === true, preparation: item.preparation || null })),
                     checkedAt,
                     action: 'no_candidate_passed_host_release_and_mongodb_preparation_checks'
@@ -10558,8 +10445,7 @@ async function refreshTfbotActiveDomain(force = false) {
             const checkedAt = new Date();
             const selected = selectedItem.domain;
             const sameSelection = previousHost === selected.host && !!previousSelection?.generation;
-            const generation = sameSelection ? String(previousSelection.generation) : crypto.randomUUID();
-            const nextFallbackCursor = (TFBOT_ROUTER_SERVING_DOMAINS.findIndex(item => item.host === selected.host) + 1) % TFBOT_ROUTER_SERVING_DOMAINS.length;
+            const generation = String(selectedItem.generation || (sameSelection ? previousSelection.generation : crypto.randomUUID()));
             const selectedProbeResult = selectedItem.health;
             const result = {
                 ...selected,
@@ -10609,7 +10495,6 @@ async function refreshTfbotActiveDomain(force = false) {
                 && String(activated.generation || '') === generation
                 && areTfbotReleasesCompatible(activated.releaseId, TFBOT_CODE_RELEASE_ID));
             if (!activationConfirmed) {
-                tfbotCoordinatorCandidateFailures.set(selected.host, { expiresAt: Date.now() + TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS, failureKind: 'activation_unconfirmed' });
                 console.error('[tfbot-router-activation-unconfirmed]', {
                     previousHost: previousHost || null,
                     newHost: selected.host,
@@ -10617,7 +10502,6 @@ async function refreshTfbotActiveDomain(force = false) {
                     newGeneration: generation,
                     preparationPassed: true,
                     handoffCompleted,
-                    candidateCooldownMs: TFBOT_ROUTER_CANDIDATE_FAILURE_COOLDOWN_MS,
                     activationState: activated?.state || 'unconfirmed',
                     activationError: activated?.error || null,
                     action: 'rollback_previous_worker_when_drain_was_confirmed_and_do_not_commit_new_selection'
@@ -10629,7 +10513,7 @@ async function refreshTfbotActiveDomain(force = false) {
                     tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        await persistTfbotCoordinatorSelection({ ...oldSelection, lastProbeHost: previousHost }, 'selected');
                         console.warn('[tfbot-router-handoff-rolled-back]', { previousHost, failedNewHost: selected.host, previousGeneration: oldSelection.generation, rollbackConfirmed: true });
                         return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
                     }
@@ -10640,7 +10524,7 @@ async function refreshTfbotActiveDomain(force = false) {
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                 if (oldSelection) return oldSelection;
-                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor, lastProbeHost: selected.host }, 'unavailable');
+                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), lastProbeHost: selected.host }, 'unavailable');
                 return null;
             }
             const finalHealth = await probeTfbotServingDomain(selected);
@@ -10653,7 +10537,7 @@ async function refreshTfbotActiveDomain(force = false) {
                 if (handoffCompleted && oldDomain && oldSelection?.generation) {
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        await persistTfbotCoordinatorSelection({ ...oldSelection, lastProbeHost: previousHost }, 'selected');
                         return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
                     }
                 }
@@ -10669,12 +10553,9 @@ async function refreshTfbotActiveDomain(force = false) {
             result.handoffCompleted = handoffCompleted;
             result.previousWorkerState = previousWorkerState;
             result.checkedAt = finalHealth.checkedAt || checkedAt;
-            result.fallbackCursor = nextFallbackCursor;
             result.lastProbeHost = selected.host;
-            tfbotCoordinatorFallbackCursor = nextFallbackCursor;
             tfbotCoordinatorLastProbeHost = selected.host;
             tfbotCoordinatorActiveProbeFailures.delete(selected.host);
-            tfbotCoordinatorCandidateFailures.delete(selected.host);
             tfbotCoordinatorSelectionCache = result;
             tfbotActiveDomainCache = result;
             tfbotCoordinatorSelectionAt = Date.now();
@@ -10685,10 +10566,8 @@ async function refreshTfbotActiveDomain(force = false) {
             console.info('[tfbot-router-selection-updated]', {
                 previousHost: previousHost || null,
                 newHost: selected.host,
-                failoverReason: previousHost && previousHost !== selected.host
-                    ? TFBOT_ROUTER_SERVING_DOMAINS.findIndex(item => item.host === selected.host) < previousIndex ? 'preferred_higher_priority_worker_recovered' : 'previous_worker_infrastructure_health_failed'
-                    : sameSelection ? 'same_worker_revalidated' : 'initial_worker_selection',
-                failureKind: previousHost && previousHost !== selected.host && TFBOT_ROUTER_SERVING_DOMAINS.findIndex(item => item.host === selected.host) > previousIndex ? 'repeated_infrastructure_probe_failure' : null,
+                failoverReason: previousHost && previousHost !== selected.host ? 'first_healthy_worker_selected_in_ascending_order' : sameSelection ? 'same_worker_revalidated' : 'initial_worker_selection',
+                failureKind: previousHost && previousHost !== selected.host ? 'ascending_worker_selection' : null,
                 previousGeneration: oldSelection?.generation || null,
                 newGeneration: generation,
                 previousWorkerState,
@@ -10698,12 +10577,11 @@ async function refreshTfbotActiveDomain(force = false) {
                 restoreSuccessCount: Number(result.restoreSummary?.restoreSuccessCount || 0),
                 restoreFailureCount: Number(result.restoreSummary?.restoreFailureCount || 0),
                 handoffCompleted,
-                priorityFailbackEnabled: false,
                 checkedHostCount: checked.length,
                 databasePing: finalHealth.databasePing,
                 persisted,
                 checkedHosts: checked.map(item => item.domain.host),
-                nextFallbackHost: TFBOT_ROUTER_SERVING_DOMAINS[nextFallbackCursor].host,
+                nextCandidateOrder: TFBOT_ROUTER_SERVING_DOMAINS.map(item => item.host),
                 coordinator: TFBOT_COORDINATOR_HOST
             });
             selectionPhase = 'complete';
@@ -10727,7 +10605,7 @@ async function refreshTfbotActiveDomain(force = false) {
 }
 async function resolveActiveTfbotDomain() {
     if (!TFBOT_CLUSTER_ENABLED) {
-        const local = TFBOT_ROUTER_DOMAIN_BY_HOST.get(TFBOT_CLUSTER_INSTANCE_HOST) || TFBOT_PRIMARY_DOMAIN;
+        const local = TFBOT_ROUTER_DOMAIN_BY_HOST.get(TFBOT_CLUSTER_INSTANCE_HOST) || TFBOT_ROUTER_SERVING_DOMAINS[0];
         return { ...local, source: 'local-default', generation: '' };
     }
     if (TFBOT_CLUSTER_COORDINATOR_ONLY) {
@@ -10772,12 +10650,6 @@ async function registerCurrentClusterInstance(force = false) {
             { $set: record, $setOnInsert: { createdAt: now } },
             { upsert: true }
         );
-        if (!TFBOT_CLUSTER_COORDINATOR_ONLY) {
-            await db.collection('session_owners').updateMany(
-                { ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID, connectionStatus: { $in: ['connected', 'connecte', 'pairing', 'pairing_starting', 'synchronisation'] } },
-                { $set: { ownerLeaseUntil: leaseUntil, ownerUpdatedAt: now } }
-            ).catch(() => {});
-        }
         clusterRegistrationAt = nowMs;
         return true;
     })();
@@ -10788,156 +10660,14 @@ async function registerCurrentClusterInstance(force = false) {
     }
 }
 
-async function probeClusterInstance(instance) {
-    if (!TFBOT_CLUSTER_ENABLED || !instance || String(instance.role || '') === 'coordinator' || normalizeTfbotHost(instance.host || '') === TFBOT_COORDINATOR_HOST) return null;
-    const instanceId = String(instance._id || instance.instanceId || '');
-    const baseUrl = String(instance.url || '').replace(/\/+$/, '');
-    if (!instanceId || !baseUrl) return null;
-    if (instanceId === TFBOT_CLUSTER_INSTANCE_ID) return { ok: true, local: true, instanceId };
-    const cacheKey = `${instanceId}:${baseUrl}`;
-    const cached = clusterHealthCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return cached.value;
-    let target;
-    try { target = new URL(TFBOT_CLUSTER_HEALTH_PATH, baseUrl); } catch (error) { return null; }
-    if (target.protocol !== 'https:' && !(target.protocol === 'http:' && TFBOT_CLUSTER_PRIVATE_NETWORK) && !['localhost', '127.0.0.1'].includes(target.hostname)) return null;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TFBOT_CLUSTER_HEALTH_TIMEOUT_MS);
-    try {
-        const response = await fetch(target, {
-            method: 'GET',
-            headers: { 'X-TFBOT-Cluster-Token': TFBOT_CLUSTER_TOKEN, 'Accept': 'application/json' },
-            cache: 'no-store',
-            redirect: 'manual',
-            signal: controller.signal
-        });
-        if (!response.ok) {
-            await response.body?.cancel().catch(() => {});
-            clusterHealthCache.set(cacheKey, { value: null, expiresAt: Date.now() + 3000 });
-            return null;
-        }
-        const payload = await response.json().catch(() => null);
-        if (!payload || payload.ok !== true || payload.workerActive !== true || payload.service !== 'tfbot-cluster' || payload.database !== TFBOT_DATABASE_NAME || String(payload.instanceId || '') !== instanceId || !areTfbotReleasesCompatible(payload.releaseId, TFBOT_CODE_RELEASE_ID)) {
-            clusterHealthCache.set(cacheKey, { value: null, expiresAt: Date.now() + 3000 });
-            return null;
-        }
-        const value = { ok: true, local: false, instanceId, url: baseUrl, activeSessionCount: Number(payload.activeSessionCount || instance.activeSessionCount || 0), inFlightCount: Number(payload.inFlightCount || instance.inFlightCount || 0) };
-        clusterHealthCache.set(cacheKey, { value, expiresAt: Date.now() + TFBOT_CLUSTER_HEALTH_CACHE_MS });
-        return value;
-    } catch (error) {
-        console.warn('[cluster-peer-health-failed]', { instanceId, urlHost: (() => { try { return new URL(baseUrl).host; } catch (e) { return 'invalid'; } })(), error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 150), action: 'skip_instance_and_try_next' });
-        clusterHealthCache.set(cacheKey, { value: null, expiresAt: Date.now() + 3000 });
-        await db.collection('cluster_instances').updateOne(
-            { _id: instanceId },
-            { $set: { lastHealthFailureAt: new Date(), lastHealthError: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error).slice(0, 120) } }
-        ).catch(() => {});
-        return null;
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
-async function getHealthyClusterCandidates(excludedIds = []) {
-    if (!TFBOT_CLUSTER_ENABLED || !db) return [];
-    const excluded = new Set((Array.isArray(excludedIds) ? excludedIds : [excludedIds]).map(value => String(value || '')));
-    const rows = await db.collection('cluster_instances').find(
-        { status: 'ready', role: { $ne: 'coordinator' }, draining: { $ne: true }, leaseUntil: { $gt: new Date() } },
-        { projection: { url: 1, status: 1, activeSessionCount: 1, inFlightCount: 1, leaseUntil: 1, releaseId: 1, build: 1, lastAssignedAt: 1 } }
-    ).sort({ activeSessionCount: 1, inFlightCount: 1, lastAssignedAt: 1, updatedAt: -1 }).limit(TFBOT_CLUSTER_CANDIDATE_LIMIT).toArray();
-    const candidates = [];
-    const eligibleRows = rows.filter(row => {
-        const id = String(row._id || '');
-        return id && row.role !== 'coordinator' && normalizeTfbotHost(row.host || '') !== TFBOT_COORDINATOR_HOST && !excluded.has(id) && row.url && (!row.releaseId || areTfbotReleasesCompatible(row.releaseId, TFBOT_CODE_RELEASE_ID));
-    });
-    const desiredHealthyCount = Math.max(1, Math.min(TFBOT_CLUSTER_HEALTH_PROBE_LIMIT, eligibleRows.length));
-    for (let offset = 0; offset < eligibleRows.length && candidates.length < desiredHealthyCount; offset += TFBOT_CLUSTER_HEALTH_PROBE_LIMIT) {
-        const batch = eligibleRows.slice(offset, offset + TFBOT_CLUSTER_HEALTH_PROBE_LIMIT);
-        const healthResults = await Promise.all(batch.map(row => probeClusterInstance(row)));
-        for (let index = 0; index < batch.length; index++) {
-            const row = batch[index];
-            const id = String(row._id || '');
-            const instanceProbeResult = healthResults[index];
-            if (!instanceProbeResult?.ok) {
-                await db.collection('cluster_instances').updateOne({ _id: id }, { $set: { lastKnownUnhealthyAt: new Date() } }).catch(() => {});
-                continue;
-            }
-            candidates.push({ ...row, _id: id, health: instanceProbeResult, local: id === TFBOT_CLUSTER_INSTANCE_ID });
-        }
-    }
-    if (!candidates.some(item => item._id === TFBOT_CLUSTER_INSTANCE_ID)) {
-        const localRecord = TFBOT_CLUSTER_COORDINATOR_ONLY ? null : await db.collection('cluster_instances').findOne({ _id: TFBOT_CLUSTER_INSTANCE_ID, role: { $ne: 'coordinator' }, leaseUntil: { $gt: new Date() } }).catch(() => null);
-        if (localRecord && !excluded.has(TFBOT_CLUSTER_INSTANCE_ID)) candidates.push({ ...localRecord, local: true, health: { ok: true, local: true } });
-    }
-    candidates.sort((a, b) => Number(a.activeSessionCount || 0) - Number(b.activeSessionCount || 0) || Number(a.inFlightCount || 0) - Number(b.inFlightCount || 0) || (new Date(a.lastAssignedAt || 0).getTime() - new Date(b.lastAssignedAt || 0).getTime()) || Number(!!a.local) - Number(!!b.local));
-    return candidates;
-}
-
-async function selectLeastLoadedClusterInstance(excludedIds = []) {
-    const candidates = await getHealthyClusterCandidates(excludedIds);
-    const selected = candidates[0] || { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: !TFBOT_CLUSTER_COORDINATOR_ONLY, health: { ok: !TFBOT_CLUSTER_COORDINATOR_ONLY, local: !TFBOT_CLUSTER_COORDINATOR_ONLY } };
-    if (selected?._id && db) {
-        const assignedAt = new Date();
-        await db.collection('cluster_instances').updateOne({ _id: selected._id, leaseUntil: { $gt: assignedAt } }, { $set: { lastAssignedAt: assignedAt } }).catch(() => {});
-        selected.lastAssignedAt = assignedAt;
-    }
-    return selected;
-}
-
-async function isSessionLockStillActive(sessionId) {
-    if (!db || !sessionId) return false;
-    const now = new Date();
-    const [sessionLock, accountLock] = await Promise.all([
-        db.collection('session_runtime_locks').findOne({ _id: sessionId, leaseUntil: { $gt: now } }, { projection: { _id: 1 } }).catch(() => null),
-        db.collection('session_account_runtime_locks').findOne({ sessionId, leaseUntil: { $gt: now } }, { projection: { _id: 1 } }).catch(() => null)
-    ]);
-    return !!(sessionLock || accountLock);
-}
-
 async function resolveClusterTargetForPairing(req) {
-    const body = req.method === 'GET' ? req.query : (req.body || {});
-    const sessionId = String(body?.sessionId || '').trim();
-    const number = normalizePairingPhoneNumber(body?.number || body?.phone || body?.jid || body?.msisdn || '');
-    const localServing = !TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping;
-    const chooseServingTarget = async (excludedIds = []) => {
-        if (localServing) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
-        const selected = await selectLeastLoadedClusterInstance(excludedIds);
-        if (selected && String(selected._id || '') !== TFBOT_CLUSTER_INSTANCE_ID && selected.local !== true) return selected;
-        if (!TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping && selected && String(selected._id || '') === TFBOT_CLUSTER_INSTANCE_ID) return { ...selected, local: true };
-        return { unavailable: true, reason: 'no_healthy_serving_worker' };
-    };
-    if (sessionId) {
-        const owner = await db.collection('session_owners').findOne({ sessionId }).catch(() => null);
-        const ownerId = String(owner?.ownerInstanceId || '');
-        if (ownerId === TFBOT_CLUSTER_INSTANCE_ID && localServing) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
-        if (ownerId && ownerId !== TFBOT_CLUSTER_INSTANCE_ID && (owner?.ownerInstanceUrl || owner?.ownerInstanceId)) {
-            const ownerRecord = await db.collection('cluster_instances').findOne({ _id: ownerId, leaseUntil: { $gt: new Date() } }).catch(() => null);
-            const ownerUrl = String(ownerRecord?.url || owner.ownerInstanceUrl || '');
-            const probeRecord = ownerRecord || { _id: ownerId, url: ownerUrl };
-            const ownerProbeResult = await probeClusterInstance(probeRecord);
-            if (ownerProbeResult?.ok) return { ...probeRecord, _id: ownerId, url: ownerUrl, local: false };
-            if (await isSessionLockStillActive(sessionId)) return { unavailable: true, reason: 'assigned_instance_unreachable_session_lock_active', sessionId, ownerInstanceId: ownerId };
-            console.warn('[cluster-session-owner-failover]', { sessionId, previousOwnerInstanceId: ownerId, action: 'reassign_only_after_session_and_account_locks_expire' });
-            return chooseServingTarget([ownerId]);
-        }
-        return chooseServingTarget();
-    }
-    if (/^\d{8,15}$/.test(number)) {
-        const pendingCutoff = new Date(Date.now() - PAIRING_CHALLENGE_TTL_MS);
-        const pending = await db.collection('session_owners').findOne({ PairingNumber: number, pairingPending: true, pairingStartedAt: { $gte: pendingCutoff }, connectionStatus: { $in: ['pairing_starting', 'pairing'] } }, { sort: { pairingStartedAt: -1 } }).catch(() => null);
-        if (pending?.sessionId) {
-            const ownerId = String(pending.ownerInstanceId || '');
-            if (ownerId === TFBOT_CLUSTER_INSTANCE_ID && localServing || !ownerId && localServing) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
-            if (ownerId && ownerId !== TFBOT_CLUSTER_INSTANCE_ID) {
-                const peer = await db.collection('cluster_instances').findOne({ _id: ownerId, leaseUntil: { $gt: new Date() } }).catch(() => null);
-                if (peer && (await probeClusterInstance(peer))?.ok) return { ...peer, local: false };
-                if (await isSessionLockStillActive(pending.sessionId)) return { unavailable: true, reason: 'pending_pairing_owner_unreachable', sessionId: pending.sessionId };
-                return chooseServingTarget([ownerId]);
-            }
-            return chooseServingTarget();
-        }
-        const activeOwner = await db.collection('session_owners').findOne({ Number: number, connectionStatus: { $in: ['connected', 'connecte'] } }, { projection: { sessionId: 1, ownerInstanceId: 1 } }).catch(() => null);
-        if (activeOwner?.sessionId) return { unavailable: true, reason: 'whatsapp_number_already_has_active_session', sessionId: activeOwner.sessionId };
-    }
-    return chooseServingTarget();
+    if (!TFBOT_CLUSTER_ENABLED) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
+    if (!TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
+    const selected = await resolveActiveTfbotDomain();
+    if (!selected?.host) return { unavailable: true, reason: 'no_selected_worker' };
+    if (selected.host === TFBOT_CLUSTER_INSTANCE_HOST && tfbotWorkerActive && !tfbotWorkerStopping) return { _id: TFBOT_CLUSTER_INSTANCE_ID, url: TFBOT_CLUSTER_INSTANCE_URL, local: true };
+    const domain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selected.host);
+    return domain ? { _id: selected.host, url: domain.url, local: false } : { unavailable: true, reason: 'selected_worker_unknown' };
 }
 async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_CLUSTER_PROXY_TIMEOUT_MS) {
     const baseUrl = String(instance?.url || '').replace(/\/+$/, '');
@@ -11078,20 +10808,11 @@ app.use((req, res, next) => {
             if (activeHost && activeUrl && TFBOT_ROUTER_DOMAIN_BY_HOST.has(activeHost)) target = { _id: activeHost, url: activeUrl, local: activeHost === TFBOT_CLUSTER_INSTANCE_HOST };
         }
         if (target?.unavailable) target = null;
-        const excludedPairingWorkers = [];
         if (target?.local || String(target?._id || '') === TFBOT_CLUSTER_INSTANCE_ID) {
             if (db && !TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping) return next();
-            excludedPairingWorkers.push(TFBOT_CLUSTER_INSTANCE_ID);
             target = null;
         }
         if (target && await proxyClusterRequest(req, res, target, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
-        if (db) {
-            let fallback = null;
-            try { fallback = await selectLeastLoadedClusterInstance([...excludedPairingWorkers, ...(target ? [String(target._id || '')] : [])]); }
-            catch (error) { console.warn('[pairing-fallback-selection-failed]', { error: error?.message || String(error) }); }
-            if (fallback?.local && db && tfbotWorkerActive && !tfbotWorkerStopping) return next();
-            if (fallback && !fallback.unavailable && !fallback.local && String(fallback._id || '') !== TFBOT_CLUSTER_INSTANCE_ID && await proxyClusterRequest(req, res, fallback, TFBOT_PAIRING_PROXY_TIMEOUT_MS)) return;
-        }
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Retry-After', '3');
         res.status(503).json({ ok: false, error: 'session_runtime', reason: 'pairing_worker_unavailable', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, databaseReady: !!db, activeHost: normalizeTfbotHost((TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache)?.host || '') || null, retryable: true, retryAfterMs: 3000 });
@@ -11265,14 +10986,24 @@ app.get(TFBOT_WORKER_CONTROL_PATH, async (req, res) => {
         return res.status(200).json({ ok: true, host: TFBOT_CLUSTER_INSTANCE_HOST, state: 'prepared', generation, releaseId: TFBOT_CODE_RELEASE_ID, databaseReady: true, databasePing: true, whatsappSocketsOpened: false });
     }
     const selectedDomain = selectedHost ? TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost) : null;
+    const shouldBeActive = selectedHost === TFBOT_CLUSTER_INSTANCE_HOST;
+    if (phase === 'drain' && shouldBeActive) return res.status(409).json({ ok: false, host: TFBOT_CLUSTER_INSTANCE_HOST, state: tfbotWorkerState, generation, error: 'drain_target_must_be_another_worker' });
+    if (phase === 'activate' && shouldBeActive && tfbotWorkerActive && !tfbotWorkerStopping && (tfbotWorkerSelectedHost !== selectedHost || tfbotWorkerSelectionGeneration !== generation)) {
+        try {
+            await deactivateTfbotWorker('selection_generation_changed');
+            if (tfbotWorkerActive || tfbotWorkerStopping || db || mongoClient) throw new Error('previous_generation_drain_not_confirmed');
+            console.info('[tfbot-worker-generation-replaced]', { host: TFBOT_CLUSTER_INSTANCE_HOST, previousGeneration: tfbotWorkerSelectionGeneration || null, nextGeneration: generation, action: 'drain_old_socket_release_fenced_locks_restore_same_credentials' });
+        } catch (error) {
+            console.error('[tfbot-worker-generation-drain-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, error: error?.message || String(error) });
+            return res.status(503).json({ ok: false, host: TFBOT_CLUSTER_INSTANCE_HOST, state: tfbotWorkerState, generation, error: 'previous_generation_drain_failed' });
+        }
+    }
     tfbotActiveDomainCache = selectedDomain ? { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, source: `tfbot7-control-${phase}` } : null;
     tfbotActiveDomainCacheAt = Date.now();
     tfbotWorkerSelectedHost = selectedHost;
     tfbotWorkerSelectionGeneration = generation;
     tfbotWorkerControlOverrideGeneration = generation;
     tfbotWorkerControlOverrideUntil = Date.now() + 120000;
-    const shouldBeActive = selectedHost === TFBOT_CLUSTER_INSTANCE_HOST;
-    if (phase === 'drain' && shouldBeActive) return res.status(409).json({ ok: false, host: TFBOT_CLUSTER_INSTANCE_HOST, state: tfbotWorkerState, generation, error: 'drain_target_must_be_another_worker' });
     if (shouldBeActive) {
         renewTfbotWorkerLease();
         try {
@@ -11341,6 +11072,11 @@ async function activateTfbotWorker() {
             tfbotWorkerStarting = true;
             tfbotWorkerState = 'restoring';
             await inspectAdamLogo();
+            const staleSessionOwnerLeaseCleanup = await db.collection('session_owners').updateMany(
+                { $or: [{ ownerInstanceId: { $exists: true } }, { ownerInstanceUrl: { $exists: true } }, { ownerDeploymentId: { $exists: true } }, { ownerLeaseUntil: { $exists: true } }, { ownerUpdatedAt: { $exists: true } }] },
+                { $unset: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerDeploymentId: 1, ownerLeaseUntil: 1, ownerUpdatedAt: 1 } }
+            );
+            if (staleSessionOwnerLeaseCleanup.modifiedCount) console.info('[stale-session-owner-leases-removed]', { count: staleSessionOwnerLeaseCleanup.modifiedCount, action: 'use_only_selected_worker_process_fencing_without_persisted_session_owner_leases' });
             tfbotWorkerLastRestoreSummary = await loadExistingSessions();
             if (tfbotWorkerStopping || tfbotWorkerSelectedHost !== TFBOT_CLUSTER_INSTANCE_HOST) {
                 tfbotWorkerActive = false;
@@ -11470,10 +11206,11 @@ async function deactivateTfbotWorker(reason = 'not_selected') {
         if (db) {
             const expiredAt = new Date(Date.now() - 1000);
             const handoffAt = new Date();
-            await db.collection('session_owners').updateMany(
-                { ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID },
-                { $set: { connectionStatus: 'deconnecte', disconnectTime: handoffAt, ownerLeaseUntil: expiredAt, ownerUpdatedAt: handoffAt, workerHandoffAt: handoffAt } }
-            ).catch(error => console.warn('[tfbot-worker-owner-release-failed]', { error: error?.message || String(error) }));
+            const drainedSessionIds = sessionsToDrain.map(([sessionId]) => sessionId);
+            if (drainedSessionIds.length) await db.collection('session_owners').updateMany(
+                { sessionId: { $in: drainedSessionIds } },
+                { $set: { connectionStatus: 'deconnecte', socketAuthenticated: false, socketReady: false, disconnectTime: handoffAt, updatedAt: handoffAt }, $unset: { workerHost: 1, workerGeneration: 1, workerReleaseId: 1, workerUpdatedAt: 1 } }
+            ).catch(error => console.warn('[tfbot-worker-session-release-failed]', { error: error?.message || String(error) }));
             await db.collection('cluster_instances').updateOne(
                 { _id: TFBOT_CLUSTER_INSTANCE_ID },
                 { $set: { status: 'standby', draining: true, leaseUntil: expiredAt, activeSessionCount: 0, inFlightCount: 0, lastSeenAt: new Date(), updatedAt: new Date() } }
@@ -11533,6 +11270,15 @@ async function pollTfbotCoordinatorSelection() {
                 return true;
             }
             if (generation === tfbotWorkerControlOverrideGeneration) tfbotWorkerControlOverrideUntil = 0;
+            if (selectedHost === TFBOT_CLUSTER_INSTANCE_HOST && tfbotWorkerActive && !tfbotWorkerStopping && (tfbotWorkerSelectedHost !== selectedHost || tfbotWorkerSelectionGeneration !== generation)) {
+                await deactivateTfbotWorker('coordinator_selection_generation_changed');
+                if (tfbotWorkerActive || tfbotWorkerStopping || db || mongoClient) throw new Error('previous_worker_generation_not_drained');
+                console.info('[tfbot-worker-poll-generation-replaced]', { host: TFBOT_CLUSTER_INSTANCE_HOST, generation, action: 'restore_sessions_after_generation_fence' });
+            }
+            if (selectedHost !== TFBOT_CLUSTER_INSTANCE_HOST && (tfbotWorkerActive || db || mongoClient || tfbotWorkerActivationPromise)) {
+                await deactivateTfbotWorker('coordinator_selected_another_worker');
+                if (tfbotWorkerActive || tfbotWorkerStopping || db || mongoClient) throw new Error('worker_deselection_drain_not_confirmed');
+            }
             tfbotActiveDomainCache = { ...selectedDomain, checkedAt: new Date(), generation, healthy: true, source: 'tfbot-coordinator-worker-poll' };
             tfbotActiveDomainCacheAt = Date.now();
             tfbotWorkerSelectedHost = selectedHost;
@@ -11568,9 +11314,7 @@ async function pollTfbotCoordinatorSelection() {
                     return false;
                 }
             }
-            if (tfbotWorkerActive || db || mongoClient || tfbotWorkerActivationPromise) {
-                if (!tfbotWorkerDeactivationPromise) void deactivateTfbotWorker('coordinator_selected_another_worker').catch(error => console.error('[tfbot-worker-deactivation-failed]', { host: TFBOT_CLUSTER_INSTANCE_HOST, error: error?.message || String(error) }));
-            } else {
+            if (!(tfbotWorkerActive || db || mongoClient || tfbotWorkerActivationPromise)) {
                 tfbotWorkerState = 'standby';
                 tfbotWorkerStarting = false;
                 tfbotWorkerStopping = false;
@@ -11904,8 +11648,6 @@ async function discardFreshPairingSession(sessionId, reason = 'new_pairing_attem
         await db.collection('session_owners').updateOne({ sessionId }, { $set: { pairingCleanupPending: false, pairingPending: true, pairingAttemptPending: true, pairingReplacementPending: true, connectionStatus: 'synchronisation', socketAuthenticated: false, socketReady: false, statusUpdatedAt: new Date(), updatedAt: new Date() } }, { upsert: false }).catch(() => {});
         return { removed: false, preserved: true, reason: 'new_session_authenticated_waiting_for_open' };
     }
-    const ownerLeaseUntil = new Date(owner?.ownerLeaseUntil || 0).getTime();
-    if (TFBOT_CLUSTER_ENABLED && owner?.ownerInstanceId && owner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > Date.now() && !isPreviousDeploymentOwnerOnCurrentHost(owner)) return { removed: false, reason: 'fresh_pairing_owned_by_another_worker' };
     if (pairingSessionsBeingExpired.has(sessionId)) return { removed: false, pending: true, reason: 'fresh_pairing_cleanup_already_running' };
     pairingSessionsBeingExpired.add(sessionId);
     const scheduleCleanupRetry = detail => {
@@ -12049,7 +11791,7 @@ app.all('/get-code', async (req, res) => {
                     reauthRequired: false,
                     lastWhatsAppEvent: null,
                     lastWhatsAppEventAt: null,
-                    ...getClusterSessionOwnerFields()
+                    
                 },
                 $unset: {
                     pairingProofPersisted: 1,
@@ -13180,44 +12922,38 @@ async function performAdminSessionRemovalOnThisWorker(operationId, sessionId, no
 }
 async function performAdminSessionRemovalOnOwner(operationId, sessionId, noticeKind = 'single') {
     const id = String(sessionId || '').trim();
-    const owner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerLeaseUntil: 1 } }).catch(() => null);
-    const ownerId = String(owner?.ownerInstanceId || '').trim();
-    const ownerLease = new Date(owner?.ownerLeaseUntil || 0).getTime();
-    if (TFBOT_CLUSTER_ENABLED && ownerId && ownerId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLease > Date.now()) {
-        const peer = await db.collection('cluster_instances').findOne({ _id: ownerId, leaseUntil: { $gt: new Date() } }).catch(() => null);
-        const baseUrl = String(peer?.url || owner?.ownerInstanceUrl || '').trim();
-        let target;
-        try { target = new URL(baseUrl.startsWith('http') ? baseUrl : `https://${baseUrl}`); } catch (error) { target = null; }
-        const host = normalizeTfbotHost(target?.hostname || '');
-        if (!target || target.protocol !== 'https:' || !TFBOT_ROUTER_DOMAIN_BY_HOST.has(host)) throw new Error('session_owner_worker_not_available_for_admin_removal');
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 45000);
-        try {
-            const response = await fetch(new URL('/__tfbot/admin/session-delete', target.origin), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TFBOT_REQUEST_TOKEN}`, 'X-TFBOT-Cluster-Token': TFBOT_CLUSTER_TOKEN, 'X-TFBOT-Cluster-Hop': '1', Accept: 'application/json' },
-                body: JSON.stringify({ operationId, sessionId: id, noticeKind }),
-                cache: 'no-store',
-                redirect: 'manual',
-                signal: controller.signal
-            });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok || payload.ok !== true) {
-                const error = new Error(payload.error || `session_owner_http_${response.status}`);
-                error.adminOperationRecorded = payload.recorded === true;
-                throw error;
-            }
-            return payload;
-        } catch (error) {
-            if (error?.name === 'AbortError') throw new Error('session_owner_worker_timeout');
+    if (!id) throw new Error('session_id_required');
+    if (!TFBOT_CLUSTER_ENABLED || !TFBOT_CLUSTER_COORDINATOR_ONLY && tfbotWorkerActive && !tfbotWorkerStopping && tfbotWorkerSelectedHost === TFBOT_CLUSTER_INSTANCE_HOST) return performAdminSessionRemovalOnThisWorker(operationId, id, noticeKind);
+    const selected = await resolveActiveTfbotDomain();
+    if (!selected?.host) throw new Error('selected_worker_unavailable_for_admin_removal');
+    if (selected.host === TFBOT_CLUSTER_INSTANCE_HOST) return performAdminSessionRemovalOnThisWorker(operationId, id, noticeKind);
+    const target = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selected.host);
+    if (!target) throw new Error('selected_worker_unknown_for_admin_removal');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+        const response = await fetch(new URL('/__tfbot/admin/session-delete', target.url), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TFBOT_REQUEST_TOKEN}`, 'X-TFBOT-Cluster-Token': TFBOT_CLUSTER_TOKEN, 'X-TFBOT-Cluster-Hop': '1', Accept: 'application/json' },
+            body: JSON.stringify({ operationId, sessionId: id, noticeKind }),
+            cache: 'no-store',
+            redirect: 'manual',
+            signal: controller.signal
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || payload.ok !== true) {
+            const error = new Error(payload.error || `selected_worker_http_${response.status}`);
+            error.adminOperationRecorded = payload.recorded === true;
             throw error;
-        } finally {
-            clearTimeout(timer);
         }
+        return payload;
+    } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('selected_worker_timeout');
+        throw error;
+    } finally {
+        clearTimeout(timer);
     }
-    return performAdminSessionRemovalOnThisWorker(operationId, id, noticeKind);
 }
-
 async function runAdminSingleSessionOperation(operationId, sessionId) {
     try {
         await performAdminSessionRemovalOnOwner(operationId, sessionId, 'single');
@@ -13623,7 +13359,7 @@ let ownerDocsReadFailed = false;
 let credentialDocsReadFailed = false;
 if (ownerCol) {
     try {
-        ownerDocs = await ownerCol.find({}, { projection: { sessionId: 1, createdAt: 1, ownerLeaseUntil: 1, ownerInstanceId: 1, ownerInstanceUrl: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, socketAuthenticated: 1, socketReady: 1, connectionEverOpened: 1, connectionEverOpenedAt: 1, accountFirstConnectedAt: 1, connectedSince: 1, socketAuthenticatedAt: 1, everAuthenticated: 1, everConnected: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, reauthRequired: 1, credentialsRevoked: 1, duplicateAccountOf: 1, duplicateOfSessionId: 1, format: 1, Format: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, pairingRestartRequiredAt: 1, PairingNumber: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, lastWhatsAppEventAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, DisconnectCode: 1, DisconnectReason: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, Name: 1, Number: 1, number: 1, OwnerNumber: 1, ownerNumber: 1, OwnerPhone: 1, ownerPhone: 1, DeployerNumber: 1, deployerNumber: 1, AccountJid: 1, OwnerLid: 1, mode: 1, Mode: 1, unconnectedSinceAt: 1, disconnectTime: 1, statusUpdatedAt: 1, lastInboundUpsertAt: 1, lastInboundUpsertType: 1, lastInboundUpsertCount: 1, lastCommandDetectedAt: 1, lastCommandName: 1, lastCommandOutcome: 1, lastCommandError: 1, lastWorkerState: 1, lastWorkerActive: 1, lastWorkerStopping: 1, lastSessionDraining: 1, lastMessageUpsertListenerCount: 1, lastCommandWorkerState: 1, lastCommandWorkerActive: 1, lastCommandWorkerStopping: 1, lastCommandSessionDraining: 1, lastStartupStage: 1 } }).sort({ createdAt: -1 }).limit(5000).toArray();
+        ownerDocs = await ownerCol.find({}, { projection: { sessionId: 1, createdAt: 1, connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, socketAuthenticated: 1, socketReady: 1, connectionEverOpened: 1, connectionEverOpenedAt: 1, accountFirstConnectedAt: 1, connectedSince: 1, socketAuthenticatedAt: 1, everAuthenticated: 1, everConnected: 1, pairingProofPersisted: 1, pairingCredentialsConfirmedAt: 1, reauthRequired: 1, credentialsRevoked: 1, duplicateAccountOf: 1, duplicateOfSessionId: 1, format: 1, Format: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingPending: 1, pairingAttemptPending: 1, pairingCleanupPending: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, pairingRestartRequiredAt: 1, PairingNumber: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1, lastWhatsAppEventAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, DisconnectCode: 1, DisconnectReason: 1, lastAuthFailure: 1, lastAuthFailureAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, Name: 1, Number: 1, number: 1, OwnerNumber: 1, ownerNumber: 1, OwnerPhone: 1, ownerPhone: 1, DeployerNumber: 1, deployerNumber: 1, AccountJid: 1, OwnerLid: 1, mode: 1, Mode: 1, unconnectedSinceAt: 1, disconnectTime: 1, statusUpdatedAt: 1, lastInboundUpsertAt: 1, lastInboundUpsertType: 1, lastInboundUpsertCount: 1, lastCommandDetectedAt: 1, lastCommandName: 1, lastCommandOutcome: 1, lastCommandError: 1, lastWorkerState: 1, lastWorkerActive: 1, lastWorkerStopping: 1, lastSessionDraining: 1, lastMessageUpsertListenerCount: 1, lastCommandWorkerState: 1, lastCommandWorkerActive: 1, lastCommandWorkerStopping: 1, lastCommandSessionDraining: 1, lastStartupStage: 1 } }).sort({ createdAt: -1 }).limit(5000).toArray();
     } catch (ownerReadError) {
         ownerDocsReadFailed = true;
         console.error('[sessions-list-database-read-failed]', ownerReadError?.message || String(ownerReadError));
@@ -13675,15 +13411,14 @@ const getAccountAliveTimestamp = (ownerDoc, localSession, socketOperational = fa
         || toTimestamp(localSession?.createdAt)
         || 0;
 };
-const getScheduledRetryAt = (sessionId, localSession, ownerDoc, remoteOwner, ownerLease) => {
+const getScheduledRetryAt = (sessionId, localSession, ownerDoc) => {
     const localDue = Math.max(
         reconnectTimers.has(sessionId) ? Number(reconnectRetryDueAt.get(sessionId) || 0) : 0,
         sessionLockRetryTimers.has(sessionId) ? Number(sessionLockRetryDueAt.get(sessionId) || 0) : 0
     );
     if (localDue > now) return localDue;
     const storedDue = toTimestamp(ownerDoc?.nextRestoreRetryAt);
-    const ownerLeaseCurrent = ownerLease > now && (remoteOwner || ownerDoc?.ownerInstanceId === TFBOT_CLUSTER_INSTANCE_ID);
-    return ownerLeaseCurrent && storedDue > now ? storedDue : 0;
+    return storedDue > now ? storedDue : 0;
 };
 const isEstablishedForList = (ownerDoc, localSession, storedCredentials, socketOperational) => {
     const ownerStatus = String(ownerDoc?.connectionStatus || ownerDoc?.status || '').toLowerCase();
@@ -13699,24 +13434,18 @@ for (const ownerDoc of ownerDocs) {
   ownerIds.add(sessionId);
   const localSession = activeSessions.get(sessionId);
   if (localSession?.adminDeletionInProgress === true) continue;
-  const ownerLease = toTimestamp(ownerDoc.ownerLeaseUntil);
-  const remoteOwner = !!(ownerDoc.ownerInstanceId && ownerDoc.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID);
-  const remoteLeaseLive = remoteOwner && ownerLease > now;
   const localSocketOperational = !!(localSession && localSession.adminDeletionInProgress !== true && isAuthenticatedSocketOperational(localSession, localSession.sock));
   const localWorkerReady = !TFBOT_CLUSTER_ENABLED || tfbotWorkerActive && !tfbotWorkerStopping;
   const ownerLastEvent = String(ownerDoc.lastWhatsAppEvent || '').toLowerCase();
   const ownerDisconnectCode = Number(ownerDoc.lastDisconnectCode || 0);
   const ownerDeviceRemoved = ownerDisconnectCode === 401 && /conflict|device[_ -]?removed/i.test(String(ownerDoc.lastDisconnectReason || ownerDoc.lastAuthFailure || ''));
-  const remoteOpenProof = ownerDoc.connectionEverOpened === true || ownerDoc.everConnected === true || !!ownerDoc.connectionEverOpenedAt || !!ownerDoc.accountFirstConnectedAt || !!ownerDoc.connectedSince || !!ownerDoc.socketAuthenticatedAt || ownerDoc.socketAuthenticated === true && ownerLastEvent === 'open';
-  const remoteOwnerWorkerReady = ownerDoc.lastWorkerActive !== false && ownerDoc.lastWorkerStopping !== true;
-  const remoteOwnerLive = remoteLeaseLive && remoteOpenProof && ownerDoc.socketAuthenticated === true && ownerDoc.socketReady === true && ownerLastEvent === 'open' && ownerDisconnectCode !== 515 && !ownerDeviceRemoved && remoteOwnerWorkerReady;
   const storedCredentials = credentialDocsBySession.get(sessionId)?.creds || null;
   const credentialsPresent = credentialDocsBySession.has(sessionId);
-  const establishedAccount = isEstablishedForList(ownerDoc, localSession, storedCredentials, localSocketOperational || remoteOwnerLive);
+  const establishedAccount = isEstablishedForList(ownerDoc, localSession, storedCredentials, localSocketOperational);
   const incompletePairing515 = !establishedAccount && (isIncompletePairing515(ownerDoc, localSession, storedCredentials) || ownerDoc.pairingRestartFailed === true);
   const deviceRemovedConflict = ownerDeviceRemoved;
   const conflictAuthPreserved = !deviceRemovedConflict && /\bconflict\b|connection[\s_-]*replaced|stream errored.*conflict|replaced by another connection/i.test(String(ownerDoc.lastAuthFailure || ownerDoc.lastDisconnectReason || '')) && hasRegisteredWhatsAppIdentity(storedCredentials, localSession?.sock?.user || null);
-  if (conflictAuthPreserved && !remoteLeaseLive) void retireRevokedWhatsAppSession(sessionId, 'sessions_list_transient_conflict_recovery').catch(error => console.warn('[sessions-list-conflict-recovery-failed]', { sessionId, error: error?.message || String(error) }));
+  if (conflictAuthPreserved && !localSocketOperational) void retireRevokedWhatsAppSession(sessionId, 'sessions_list_transient_conflict_recovery').catch(error => console.warn('[sessions-list-conflict-recovery-failed]', { sessionId, error: error?.message || String(error) }));
   const duplicateSession = String(ownerDoc.connectionStatus || '').toLowerCase() === 'duplicate_account' || !!ownerDoc.duplicateAccountOf || !!ownerDoc.duplicateOfSessionId;
   const rawFormat = normalizeConnectionFormat(localSession?.format || ownerDoc.format || ownerDoc.Format || 'pair');
   const idTimestamp = getIdTimestamp(sessionId);
@@ -13735,21 +13464,18 @@ for (const ownerDoc of ownerDocs) {
   const pairingHasRegisteredIdentity = hasRegisteredWhatsAppIdentity(storedCredentials, localSession?.sock?.user || null) || hasRegisteredWhatsAppIdentity(localSession?.authState?.creds, localSession?.sock?.user || null);
   const pairingExpired = pairingPending && !pairingHasRegisteredIdentity && pairingAge >= PAIRING_CHALLENGE_TTL_MS;
   if (pairingExpired) {
-      const foreignLease = remoteOwner && ownerLease > now;
-      if (!foreignLease) {
-          void expireUnregisteredPairingSession(ownerDoc, 'sessions_list_expired_pairing').catch(error => console.warn('[sessions-list-pairing-expiry-failed]', { sessionId, error: error?.message || String(error) }));
-          continue;
-      }
+      void expireUnregisteredPairingSession(ownerDoc, 'sessions_list_expired_pairing').catch(error => console.warn('[sessions-list-pairing-expiry-failed]', { sessionId, error: error?.message || String(error) }));
+      continue;
   }
   if (ownerDoc.pairingCleanupPending === true && ownerDoc.pairingPending !== true && !establishedAccount) {
       void expireUnregisteredPairingSession(ownerDoc, 'sessions_list_finish_pairing_cleanup').catch(() => {});
       continue;
   }
-  const retryAt = getScheduledRetryAt(sessionId, localSession, ownerDoc, remoteOwner, ownerLease);
+  const retryAt = getScheduledRetryAt(sessionId, localSession, ownerDoc);
   const retryScheduled = retryAt > now;
   const localSocketReady = !!(localSession && isWhatsAppSocketReady(localSession, localSession.sock));
   let status = 'deconnecte';
-  if (localSocketOperational && localWorkerReady || remoteOwnerLive) {
+  if (localSocketOperational && localWorkerReady) {
       status = 'connecte';
       if (localSocketOperational) {
           localSession.lastDisconnectCode = null;
@@ -13767,10 +13493,8 @@ for (const ownerDoc of ownerDocs) {
       status = 'forbidden_wait';
   } else if (pairingPending && !pairingExpired) {
       const currentQr = !pairingHasRegisteredIdentity && !!(localSession?.qrString && localSession.pairingAttemptPending === true && localSession.openEventSeen !== true);
-      const remoteQr = !pairingHasRegisteredIdentity && !localSession && remoteLeaseLive && String(ownerDoc.lastWhatsAppEvent || '').toLowerCase() === 'qr' && toTimestamp(ownerDoc.lastWhatsAppEventAt) > now - PAIRING_CHALLENGE_TTL_MS;
-      if (currentQr || remoteQr) status = 'qr_disponible';
+      if (currentQr) status = 'qr_disponible';
       else if (localSession?.sock && String(localSession.lastWhatsAppEvent || '').toLowerCase() !== 'close' && Number(localSession.lastDisconnectCode || 0) !== 515 && !isSocketDefinitelyClosed(localSession.sock)) status = 'synchronisation';
-      else if (remoteLeaseLive && ownerLastEvent !== 'close' && ownerDisconnectCode !== 515) status = 'synchronisation';
       else status = retryScheduled || pairingHasRegisteredIdentity ? 'synchronisation' : 'pairing';
   } else if (!conflictAuthPreserved && (ownerDoc.reauthRequired === true || storedStatus === 'reauth_required')) {
       status = 'reauth_required';
@@ -13785,8 +13509,8 @@ for (const ownerDoc of ownerDocs) {
   } else if (credentialsPresent || localSession) {
       status = 'authentification_incomplete';
   }
-  const socketAuthenticated = localSession ? localSocketOperational : remoteOwnerLive;
-  const socketReady = localSession ? localSocketReady : remoteOwnerLive;
+  const socketAuthenticated = localSocketOperational;
+  const socketReady = localSocketReady;
   if (localSession) localSession.active = localSocketOperational;
   if (localSession && ownerCol && (String(ownerDoc.connectionStatus || '').toLowerCase() !== status || ownerDoc.socketAuthenticated !== socketAuthenticated || ownerDoc.socketReady !== socketReady)) {
       void ownerCol.updateOne({ sessionId }, { $set: { connectionStatus: status, socketAuthenticated, socketReady, statusUpdatedAt: new Date(now), updatedAt: new Date(now), lastWhatsAppState: status, lastWhatsAppStateAt: new Date(now) } }).catch(() => {});
@@ -13808,9 +13532,9 @@ const credentialStateValid = !incompletePairing515 && !credentialsRevoked && (lo
       void ownerCol?.updateOne({ sessionId }, { $unset: { lastRestoreError: 1, lastRestoreErrorHash: 1, nextRestoreRetryAt: 1 } }).catch(() => {});
   }
   if (localSession && !hasCurrentRetryError && localSession.lastRestoreError) localSession.lastRestoreError = null;
-  const retainOwnerEvent = remoteLeaseLive || status === 'reauth_required' || status === 'forbidden_wait' || conflictAuthPreserved;
-  const eventName = localSocketOperational || remoteOwnerLive ? 'open' : localSession ? localSession.lastWhatsAppEvent || null : retainOwnerEvent ? ownerDoc.lastWhatsAppEvent || null : null;
-  const eventAt = localSocketOperational ? localSession.lastWhatsAppEventAt || localSession.connectedAt || null : remoteOwnerLive ? ownerDoc.lastWhatsAppEventAt || ownerDoc.socketAuthenticatedAt || null : localSession ? localSession.lastWhatsAppEventAt || null : retainOwnerEvent ? ownerDoc.lastWhatsAppEventAt || null : null;
+  const retainOwnerEvent = status === 'reauth_required' || status === 'forbidden_wait' || conflictAuthPreserved;
+  const eventName = localSocketOperational ? 'open' : localSession ? localSession.lastWhatsAppEvent || null : retainOwnerEvent ? ownerDoc.lastWhatsAppEvent || null : null;
+  const eventAt = localSocketOperational ? localSession.lastWhatsAppEventAt || localSession.connectedAt || null : localSession ? localSession.lastWhatsAppEventAt || null : retainOwnerEvent ? ownerDoc.lastWhatsAppEventAt || null : null;
   const currentClose = String(eventName || '').toLowerCase() === 'close';
   if (!currentClose && (ownerDoc.lastDisconnectCode != null || ownerDoc.lastDisconnectReason)) {
       void ownerCol?.updateOne({ sessionId }, { $unset: { lastDisconnectCode: 1, lastDisconnectReason: 1 } }).catch(() => {});
@@ -13819,24 +13543,23 @@ const credentialStateValid = !incompletePairing515 && !credentialsRevoked && (lo
       localSession.lastDisconnectCode = null;
       localSession.lastDisconnectReason = null;
   }
-  const aliveSince = getAccountAliveTimestamp(ownerDoc, localSession, localSocketOperational || remoteOwnerLive);
-  const aliveStr = localSocketOperational || remoteOwnerLive ? getUptimeString(Math.max(1000, aliveSince ? now - aliveSince : 1000)) : null;
+  const aliveSince = getAccountAliveTimestamp(ownerDoc, localSession, localSocketOperational);
+  const aliveStr = localSocketOperational ? getUptimeString(Math.max(1000, aliveSince ? now - aliveSince : 1000)) : null;
   const signalTransactionState = localSession?.authState?.getSignalTransactionState?.() || { pendingCount: 0, oldestAgeMs: 0 };
-  const activeOwnerUrl = localSession ? (TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST) : remoteLeaseLive || ownerDoc.ownerInstanceId === TFBOT_CLUSTER_INSTANCE_ID && ownerLease > now ? ownerDoc.ownerInstanceUrl || ownerDoc.ownerInstanceId || null : null;
-  const ownerLeaseValue = ownerLease > now && (localSession || remoteLeaseLive || ownerDoc.ownerInstanceId === TFBOT_CLUSTER_INSTANCE_ID) ? ownerDoc.ownerLeaseUntil : null;
+  const activeWorkerUrl = localSocketOperational ? (TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST) : null;
   sessionsList.push({
     ID: sessionId,
     Sessions: status,
     Categorie: category,
     Credentials: credentialStateValid ? 'recuperables' : credentialsRevoked ? 'invalides' : credentialsPresent ? 'incomplets' : 'absents',
-    Owner: activeOwnerUrl,
-    OwnerLeaseUntil: ownerLeaseValue,
+    Worker: activeWorkerUrl,
+    Owner: activeWorkerUrl,
     SocketAuthenticated: socketAuthenticated,
     SocketReady: socketReady,
     SignalTransactionsPending: Number(signalTransactionState.pendingCount || 0),
     SignalTransactionOldestAgeMs: Number(signalTransactionState.oldestAgeMs || 0),
     RestoreError: restoreError,
-    NextRetryAt: retryScheduled && !localSocketOperational && !remoteOwnerLive ? new Date(retryAt).toISOString() : null,
+    NextRetryAt: retryScheduled && !localSocketOperational ? new Date(retryAt).toISOString() : null,
     ...getTfbotSessionDiagnosticFields(sessionId, localSession, ownerDoc),
     DuplicateOf: ownerDoc.duplicateAccountOf || ownerDoc.duplicateOfSessionId || null,
     Numero: getAuthenticatedPhoneNumber(localSession?.sock?.user || null, activeCredentialRecord) || getAuthenticatedPhoneNumber(null, storedCredentials) || normalizePhoneNumber(ownerDoc.Number || ownerDoc.number || ownerDoc.PairingNumber || '') || 'N/A',
@@ -13869,7 +13592,7 @@ for (const [sessionId, authDoc] of credentialDocsBySession.entries()) {
   const established = historicalOpen || socketAuthenticated;
   const pairingPending = !established && pairingStartedAt > 0 && (hasPairingFormat || /^session_\d+/.test(sessionId) || localSession?.pairingAttemptPending === true || registered);
   if (pairingPending && !registered && now - pairingStartedAt >= PAIRING_CHALLENGE_TTL_MS) {
-      const syntheticOwner = { sessionId, format, pairingChallengeStartedAt: new Date(pairingStartedAt), ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID, ownerLeaseUntil: new Date(tfbotWorkerLeaseUntil || 0) };
+      const syntheticOwner = { sessionId, format, pairingChallengeStartedAt: new Date(pairingStartedAt) };
       void expireUnregisteredPairingSession(syntheticOwner, 'sessions_list_orphan_pairing_expired').catch(() => {});
       continue;
   }
@@ -13888,8 +13611,8 @@ for (const [sessionId, authDoc] of credentialDocsBySession.entries()) {
       Sessions: status,
       Categorie: socketAuthenticated && localWorkerReady ? 'active' : established && status === 'reconnexion' ? 'reconnexion' : pairingPending || registered ? 'connexion' : 'authentification_incomplete',
       Credentials: registered || socketAuthenticated ? 'recuperables' : 'incomplets',
+      Worker: localSession ? TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST : null,
       Owner: localSession ? TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST : null,
-      OwnerLeaseUntil: localSession && tfbotWorkerLeaseUntil > now ? new Date(tfbotWorkerLeaseUntil).toISOString() : null,
       SocketAuthenticated: socketAuthenticated,
       SocketReady: socketReady,
       SignalTransactionsPending: Number(signalTransactionState.pendingCount || 0),
@@ -13926,7 +13649,7 @@ for (const localSession of activeSessions.values()) {
   const previouslyConnected = isAuthenticated || historicalOpen;
   const pairingPending = !previouslyConnected && (localSession.pairingAttemptPending === true || hasPairingFormat || localRegistered);
   if (pairingPending && !localRegistered && challengeAt > 0 && now - challengeAt >= PAIRING_CHALLENGE_TTL_MS) {
-      const syntheticOwner = { sessionId: localSession.id, format, pairingChallengeStartedAt: new Date(challengeAt), ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID, ownerLeaseUntil: new Date(tfbotWorkerLeaseUntil || 0) };
+      const syntheticOwner = { sessionId: localSession.id, format, pairingChallengeStartedAt: new Date(challengeAt) };
       void expireUnregisteredPairingSession(syntheticOwner, 'sessions_list_runtime_pairing_expired').catch(() => {});
       continue;
   }
@@ -13945,7 +13668,7 @@ for (const localSession of activeSessions.values()) {
   if (!restoreError && localSession.lastRestoreError) localSession.lastRestoreError = null;
   const currentClose = String(localSession.lastWhatsAppEvent || '').toLowerCase() === 'close';
   const aliveSince = getAccountAliveTimestamp(null, localSession, isAuthenticated);
-  sessionsList.push({ ID: localSession.id, Sessions: localDisplayStatus, Categorie: isAuthenticated && localWorkerReady ? 'active' : localDisplayStatus === 'forbidden_wait' ? 'forbidden' : previouslyConnected && localDisplayStatus === 'reconnexion' ? 'reconnexion' : pairingPending || registered ? 'connexion' : 'authentification_incomplete', Credentials: isAuthenticated || registered ? 'recuperables' : 'incomplets', Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST, OwnerLeaseUntil: tfbotWorkerLeaseUntil > now ? new Date(tfbotWorkerLeaseUntil).toISOString() : null, SocketAuthenticated: isAuthenticated, SocketReady: isWhatsAppSocketReady(localSession, localSession.sock), RestoreError: restoreError, NextRetryAt: isAuthenticated ? null : activeRetryAt ? new Date(activeRetryAt).toISOString() : null, ...getTfbotSessionDiagnosticFields(localSession.id, localSession, {}), DuplicateOf: null, Numero: getAuthenticatedPhoneNumber(localSession.sock?.user || null, localSession.authState?.creds) || 'N/A', Name: sanitizeSessionDisplayName(localSession.sock?.user?.name || localSession.sock?.user?.notify || localSession.authState?.creds?.me?.name || 'Bot (tfbot)'), Format: format, Mode: 'prive', WhatsAppEvent: localSession.lastWhatsAppEvent || null, WhatsAppStateAt: localSession.lastWhatsAppEventAt || null, InvalidStatusSinceAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt || null, InvalidStatusExpiresAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt ? new Date(parseSessionStatusTimestamp(localSession.invalidStatusSinceAt) + SESSION_INVALID_STATUS_TTL_MS).toISOString() : null, DisconnectCode: currentClose && !isAuthenticated ? localSession.lastDisconnectCode || null : null, DisconnectReason: currentClose && !isAuthenticated ? localSession.lastDisconnectReason || null : null, Alive: isAuthenticated ? getUptimeString(Math.max(1000, aliveSince ? now - aliveSince : 1000)) : null });
+  sessionsList.push({ ID: localSession.id, Sessions: localDisplayStatus, Categorie: isAuthenticated && localWorkerReady ? 'active' : localDisplayStatus === 'forbidden_wait' ? 'forbidden' : previouslyConnected && localDisplayStatus === 'reconnexion' ? 'reconnexion' : pairingPending || registered ? 'connexion' : 'authentification_incomplete', Credentials: isAuthenticated || registered ? 'recuperables' : 'incomplets', Worker: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST, Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST, SocketAuthenticated: isAuthenticated, SocketReady: isWhatsAppSocketReady(localSession, localSession.sock), RestoreError: restoreError, NextRetryAt: isAuthenticated ? null : activeRetryAt ? new Date(activeRetryAt).toISOString() : null, ...getTfbotSessionDiagnosticFields(localSession.id, localSession, {}), DuplicateOf: null, Numero: getAuthenticatedPhoneNumber(localSession.sock?.user || null, localSession.authState?.creds) || 'N/A', Name: sanitizeSessionDisplayName(localSession.sock?.user?.name || localSession.sock?.user?.notify || localSession.authState?.creds?.me?.name || 'Bot (tfbot)'), Format: format, Mode: 'prive', WhatsAppEvent: localSession.lastWhatsAppEvent || null, WhatsAppStateAt: localSession.lastWhatsAppEventAt || null, InvalidStatusSinceAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt || null, InvalidStatusExpiresAt: isNonExpiringSessionStatus(localDisplayStatus) ? null : localSession.invalidStatusSinceAt ? new Date(parseSessionStatusTimestamp(localSession.invalidStatusSinceAt) + SESSION_INVALID_STATUS_TTL_MS).toISOString() : null, DisconnectCode: currentClose && !isAuthenticated ? localSession.lastDisconnectCode || null : null, DisconnectReason: currentClose && !isAuthenticated ? localSession.lastDisconnectReason || null : null, Alive: isAuthenticated ? getUptimeString(Math.max(1000, aliveSince ? now - aliveSince : 1000)) : null });
 }
         return sessionsList;
     } catch (error) {
@@ -13966,9 +13689,8 @@ for (const localSession of activeSessions.values()) {
                 Sessions: fallbackStatus,
                 Categorie: authenticated ? 'active' : fallbackStatus === 'forbidden_wait' ? 'forbidden' : historicalOpen && fallbackStatus === 'reconnexion' ? 'reconnexion' : registeredIdentity || localSocketConnecting ? 'connexion' : 'authentification_incomplete',
                 Credentials: registeredIdentity ? 'recuperables' : credentials ? 'incomplets' : 'absents',
-                Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST,
-                OwnerLeaseUntil: tfbotWorkerLeaseUntil > now ? new Date(tfbotWorkerLeaseUntil).toISOString() : null,
-                SocketAuthenticated: authenticated,
+                Worker: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST, Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST,
+                          SocketAuthenticated: authenticated,
                 SocketReady: isWhatsAppSocketReady(session, session.sock),
                 RestoreError: null,
                 NextRetryAt: null,
@@ -14038,8 +13760,8 @@ function buildFastLocalSessionListSnapshot() {
             Sessions: status,
             Categorie: authenticated && localWorkerReady ? 'active' : status === 'forbidden_wait' ? 'forbidden' : historical && status === 'reconnexion' ? 'reconnexion' : registered || socketConnecting ? 'connexion' : 'authentification_incomplete',
             Credentials: authenticated || registered ? 'recuperables' : runtime.authState?.creds ? 'incomplets' : existing.Credentials || 'absents',
+            Worker: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST || existing.Worker || null,
             Owner: TFBOT_CLUSTER_INSTANCE_URL || TFBOT_CLUSTER_INSTANCE_HOST || existing.Owner || null,
-            OwnerLeaseUntil: tfbotWorkerLeaseUntil > now ? new Date(tfbotWorkerLeaseUntil).toISOString() : existing.OwnerLeaseUntil || null,
             SocketAuthenticated: authenticated,
             SocketReady: isWhatsAppSocketReady(runtime, runtime.sock),
             SignalTransactionsPending: Number(signalState.pendingCount || 0),
@@ -14158,7 +13880,6 @@ function sanitizePublicSessionListSnapshot(sessions) {
         }
         output.RestoreError = output.RestoreError ? sanitizeTfbotDiagnosticLog(output.RestoreError, sessionId) : null;
         output.DisconnectReason = output.DisconnectReason ? sanitizeTfbotDiagnosticLog(output.DisconnectReason, sessionId) : null;
-        output.OwnerLeaseUntilHaiti = output.OwnerLeaseUntil ? formatTfbotHaitiTimestamp(output.OwnerLeaseUntil) : null;
         output.NextRetryAtHaiti = output.NextRetryAt ? formatTfbotHaitiTimestamp(output.NextRetryAt) : null;
         output.WhatsAppStateAtHaiti = output.WhatsAppStateAt ? formatTfbotHaitiTimestamp(output.WhatsAppStateAt) : null;
         return output;
@@ -15532,19 +15253,17 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         sessionLockRetryDueAt.delete(sessionId);
         const localSessionToken = sessionRuntimeLockTokens.get(sessionId);
         const localSessionLeaseUntil = Number(sessionRuntimeLockLeaseUntil.get(sessionId) || 0);
-        const reuseLocalSessionLease = (explicit515Restart || recoverableAccountDisconnect) && !!localSessionToken && localSessionLeaseUntil > Date.now() + 1000 && !workerDrainingSessionIds.has(sessionId);
-        const lockAcquired = reuseLocalSessionLease || await runStartStage('session_runtime_lock', () => acquireSessionRuntimeLock(sessionId), 20000);
-        if (reuseLocalSessionLease) console.info('[session-runtime-lock-reused-after-515]', { sessionId, leaseRemainingMs: localSessionLeaseUntil - Date.now(), fencingTokenPresent: true, sameProcess: true });
+        const reuseLocalRuntimeLock = (explicit515Restart || recoverableAccountDisconnect) && !!localSessionToken && localSessionLeaseUntil > Date.now() + 1000 && !workerDrainingSessionIds.has(sessionId);
+        const lockAcquired = reuseLocalRuntimeLock || await runStartStage('session_runtime_lock', () => acquireSessionRuntimeLock(sessionId), 20000);
+        if (reuseLocalRuntimeLock) console.info('[session-runtime-lock-reused-after-515]', { sessionId, leaseRemainingMs: localSessionLeaseUntil - Date.now(), fencingTokenPresent: true, sameProcess: true });
         if (!lockAcquired) throw new Error('session_runtime_lock_owned_elsewhere');
         sessionLockRetryAttempts.delete(sessionId);
-        if (TFBOT_CLUSTER_ENABLED && !reuseLocalSessionLease) {
-            await runStartStage('cluster_owner_lease_write', () => db.collection('session_owners').updateOne(
+        if (TFBOT_CLUSTER_ENABLED && !reuseLocalRuntimeLock) {
+            await runStartStage('session_metadata_bootstrap', () => db.collection('session_owners').updateOne(
                 { sessionId },
-                { $set: getClusterSessionOwnerFields(), $setOnInsert: { createdAt: new Date(), sessionId } },
+                { $setOnInsert: { createdAt: new Date(), sessionId } },
                 { upsert: true }
             ), 15000);
-        } else if (TFBOT_CLUSTER_ENABLED && reuseLocalSessionLease) {
-            console.info('[cluster-owner-lease-reused-after-515]', { sessionId, sameWorker: true, localFencingLeaseValid: reuseLocalSessionLease, action: 'reuse_existing_owner_lease_for_immediate_same-process_socket_restart' });
         }
         const pendingTimer = reconnectTimers.get(sessionId);
         if (pendingTimer) clearTimeout(pendingTimer);
@@ -16514,7 +16233,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     const connectedAtDate = new Date(confirmedAt);
                     void Promise.resolve().then(() => db.collection('session_owners').updateOne(
                         { sessionId },
-                        { $set: { connectionStatus: 'connected', socketAuthenticated: true, socketReady: true, socketAuthenticatedAt: connectedAtDate, everAuthenticated: true, everConnected: true, statusUpdatedAt: connectedAtDate, updatedAt: connectedAtDate, pairingPending: false, pairingAttemptPending: false, reauthRequired: false, lastWhatsAppEvent: 'open', lastWhatsAppEventAt: connectedAtDate, ...(openedAccountPhone ? { Number: openedAccountPhone } : {}), ...getClusterSessionOwnerFields() }, $unset: { unconnectedSinceAt: 1, disconnectTime: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingRestartRequiredAt: 1, pairingRestartAttempts: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, nextRestoreRetryAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, lastAuthFailure: 1, lastAuthFailureAt: 1 } },
+                        { $set: { connectionStatus: 'connected', socketAuthenticated: true, socketReady: true, socketAuthenticatedAt: connectedAtDate, everAuthenticated: true, everConnected: true, statusUpdatedAt: connectedAtDate, updatedAt: connectedAtDate, pairingPending: false, pairingAttemptPending: false, reauthRequired: false, lastWhatsAppEvent: 'open', lastWhatsAppEventAt: connectedAtDate, ...(openedAccountPhone ? { Number: openedAccountPhone } : {}),  }, $unset: { unconnectedSinceAt: 1, disconnectTime: 1, pairingChallengeStartedAt: 1, pairingStartedAt: 1, pairingRestartRequiredAt: 1, pairingRestartAttempts: 1, pairingRestartFailed: 1, pairingRestartFailedAt: 1, lastDisconnectCode: 1, lastDisconnectReason: 1, nextRestoreRetryAt: 1, lastRestoreError: 1, lastRestoreErrorHash: 1, lastAuthFailure: 1, lastAuthFailureAt: 1 } },
                         { upsert: true }
                     )).catch(error => console.warn('[session-open-state-persist-failed]', { sessionId, error: error?.message || String(error) }));
                 }
@@ -16576,7 +16295,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         socketAuthenticatedAt: new Date(now),
                         lastSessionHealthAt: new Date(now),
                         lastAuthFailure: null,
-                        ...getClusterSessionOwnerFields()
+                        
                     };
                     if (currentBotNum) updateData.Number = currentBotNum;
                     if (/@lid$/i.test(currentBotLid)) updateData.OwnerLid = currentBotLid;
@@ -17646,11 +17365,15 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 const appendIsAuthenticatedOwnDeviceMessage = m?.key?.fromMe === true
                     && ['private_pn', 'private_lid', 'group'].includes(appendChatType)
                     && !!(sock.user?.id || earlyReceivedOwnPhoneJid || earlyReceivedOwnLidJid || activeMessageSession?.ownPhoneJid || activeMessageSession?.ownLidJid);
+                const appendIsFreshInboundMessage = m?.key?.fromMe !== true
+                    && ['private_pn', 'private_lid', 'group'].includes(appendChatType)
+                    && !!(m?.key?.remoteJid || m?.key?.remoteJidAlt || m?.key?.participant || m?.key?.participantAlt);
+                const appendIsDispatchableMessage = appendIsAuthenticatedOwnDeviceMessage || appendIsFreshInboundMessage;
                 const appendIsAuthenticatedSelfChat = ['private_pn', 'private_lid'].includes(appendChatType)
                     && appendChatCandidates.some(chat => appendOwnIdentityCandidates.some(identity => chat === identity || areEquivalentWhatsAppChatJids(sessionId, chat, identity)));
-                let freshOwnAppendCommand = null;
+                let freshAppendCommand = null;
                 let appendCommandDecision = upsertType === 'append'
-                    ? !appendIsAuthenticatedOwnDeviceMessage ? 'not_authenticated_own_device_message'
+                    ? !appendIsDispatchableMessage ? 'untrusted_append_source'
                     : earlyMessageTimestampInfo.usedFallback ? 'timestamp_not_trusted'
                     : earlyMessageTimestampInfo.futureSkewMs > TFBOT_MAX_COMMAND_FUTURE_SKEW_MS ? 'timestamp_too_far_in_future'
                     : earlyMessageAgeMs > TFBOT_MAX_COMMAND_AGE_MS ? 'message_older_than_command_window'
@@ -17658,7 +17381,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                     : null;
                 let appendParsedCommandName = null;
                 let appendOutgoingEchoKnown = false;
-                if (upsertType === 'append' && appendIsAuthenticatedOwnDeviceMessage && !earlyMessageTimestampInfo.usedFallback && earlyMessageTimestampInfo.futureSkewMs <= TFBOT_MAX_COMMAND_FUTURE_SKEW_MS && earlyMessageAgeMs <= TFBOT_MAX_COMMAND_AGE_MS) {
+                if (upsertType === 'append' && appendIsDispatchableMessage && !earlyMessageTimestampInfo.usedFallback && earlyMessageTimestampInfo.futureSkewMs <= TFBOT_MAX_COMMAND_FUTURE_SKEW_MS && earlyMessageAgeMs <= TFBOT_MAX_COMMAND_AGE_MS) {
                     const earlyAppendBody = String(extractBody(m) || '').trim();
                     if (earlyAppendBody) {
                         let earlyAppendContext = getCommandParsingContext(m?.message, sessionId, earlyReceivedChat);
@@ -17673,9 +17396,9 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             || isRecentOutgoingMessageId(sessionId, earlyReceivedId);
                         appendOutgoingEchoKnown = outgoingEchoKnown;
                         if (earlyAppendParsed && !outgoingEchoKnown) {
-                            freshOwnAppendCommand = earlyAppendParsed;
-                            appendCommandDecision = 'accepted_recent_authenticated_owner_command';
-                            console.info('[own-device-append-command-accepted]', { sessionId, messageId: earlyReceivedId, command: earlyAppendParsed.internalCommand || earlyAppendParsed.command, ageMs: earlyMessageAgeMs, maximumAgeMs: TFBOT_MAX_COMMAND_AGE_MS, chatType: appendChatType, fromMe: true, authenticatedOwnDeviceMessage: appendIsAuthenticatedOwnDeviceMessage, authenticatedSelfChatAliasMatched: appendIsAuthenticatedSelfChat, outgoingEchoKnown: false, action: 'dispatch_recent_explicit_authenticated_own_device_command_in_private_or_group_chat_without_replaying_history' });
+                            freshAppendCommand = earlyAppendParsed;
+                            appendCommandDecision = appendIsAuthenticatedOwnDeviceMessage ? 'accepted_recent_authenticated_own_device_command' : 'accepted_recent_inbound_command_for_normal_authorization';
+                            console.info('[recent-append-command-accepted]', { sessionId, messageId: earlyReceivedId, command: earlyAppendParsed.internalCommand || earlyAppendParsed.command, ageMs: earlyMessageAgeMs, maximumAgeMs: TFBOT_MAX_COMMAND_AGE_MS, chatType: appendChatType, fromMe: m?.key?.fromMe === true, authenticatedOwnDeviceMessage: appendIsAuthenticatedOwnDeviceMessage, authenticatedSelfChatAliasMatched: appendIsAuthenticatedSelfChat, outgoingEchoKnown: false, action: 'dispatch_recent_explicit_command_through_standard_sender_authorization_without_replaying_history' });
                         } else {
                             appendCommandDecision = outgoingEchoKnown ? 'known_outgoing_echo' : 'no_recognized_command';
                         }
@@ -17683,15 +17406,16 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         appendCommandDecision = 'empty_message_body';
                     }
                 }
-                if (upsertType === 'append' && m?.key?.fromMe === true) {
-                    console.info('[own-device-append-command-evaluation]', {
+                if (upsertType === 'append') {
+                    console.info('[recent-append-command-evaluation]', {
                         sessionId,
                         messageId: earlyReceivedId || null,
-                        accepted: !!freshOwnAppendCommand,
+                        accepted: !!freshAppendCommand,
                         decision: appendCommandDecision,
                         parsedCommand: appendParsedCommandName,
                         outgoingEchoKnown: appendOutgoingEchoKnown,
                         authenticatedOwnDeviceMessage: appendIsAuthenticatedOwnDeviceMessage,
+                        freshInboundMessage: appendIsFreshInboundMessage,
                         authenticatedSelfChatAliasMatched: appendIsAuthenticatedSelfChat,
                         chatType: appendChatType,
                         messageAgeMs: earlyMessageAgeMs,
@@ -17700,11 +17424,11 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                         timestampSource: earlyMessageTimestampInfo.source,
                         timestampFallback: earlyMessageTimestampInfo.usedFallback,
                         messagePredatesCurrentSocket,
-                        action: freshOwnAppendCommand ? 'allow_only_this_explicit_command' : 'keep_history_replay_blocked'
+                        action: freshAppendCommand ? 'allow_only_this_explicit_command' : 'keep_history_replay_blocked'
                     });
                 }
-                const ignoreHistoricalAppend = upsertType === 'append' && !freshOwnAppendCommand;
-                const ignoreHistoricalMessage = ignoreHistoricalAppend || (messagePredatesCurrentSocket && !freshOwnAppendCommand) || staleUndecryptableMessageStub || (upsertType === 'notify' && sessionWasSynchronizingAtReceipt && (earlyMessageTimestampInfo.usedFallback || earlyMessageAgeMs > 30000 || earlyMessageTimestampInfo.futureSkewMs > TFBOT_MAX_COMMAND_FUTURE_SKEW_MS));
+                const ignoreHistoricalAppend = upsertType === 'append' && !freshAppendCommand;
+                const ignoreHistoricalMessage = ignoreHistoricalAppend || (messagePredatesCurrentSocket && !freshAppendCommand) || staleUndecryptableMessageStub || (upsertType === 'notify' && sessionWasSynchronizingAtReceipt && (earlyMessageTimestampInfo.usedFallback || earlyMessageAgeMs > 30000 || earlyMessageTimestampInfo.futureSkewMs > TFBOT_MAX_COMMAND_FUTURE_SKEW_MS));
                 if (ignoreHistoricalMessage) {
                     const historyMessageId = String(m?.key?.id || '').trim();
                     const historyChat = String(m?.key?.remoteJid || m?.key?.remoteJidAlt || 'unknown-chat');
@@ -19228,7 +18952,7 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                                             reauthRequired: false,
                                                             lastWhatsAppEvent: null,
                                                             lastWhatsAppEventAt: null,
-                                                            ...getClusterSessionOwnerFields()
+                                                            
                                                         },
                                                         $unset: {
                                                             pairingProofPersisted: 1,
@@ -20562,10 +20286,7 @@ function hasScheduledSessionReconnect(sessionId, owner = null) {
     if (!id) return false;
     if (reconnectTimers.has(id) || sessionLockRetryTimers.has(id)) return true;
     const storedRetryAt = parseSessionStatusTimestamp(owner?.nextRestoreRetryAt);
-    if (storedRetryAt <= Date.now()) return false;
-    const leaseUntil = parseSessionStatusTimestamp(owner?.ownerLeaseUntil);
-    const ownerId = String(owner?.ownerInstanceId || '');
-    return !TFBOT_CLUSTER_ENABLED || !ownerId || ownerId === TFBOT_CLUSTER_INSTANCE_ID || leaseUntil > Date.now();
+    return storedRetryAt > Date.now();
 }
 
 function resolveInvalidExpirySessionStatus(owner, runtime, sessionId) {
@@ -20663,7 +20384,7 @@ async function expireInvalidStatusSession(sessionId, expectedInvalidSinceAt) {
         scheduleInvalidStatusCleanup(id, invalidSinceAt, remainingMs);
         return false;
     }
-    const freshOwner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, ownerInstanceId: 1, ownerLeaseUntil: 1, nextRestoreRetryAt: 1, reauthRequired: 1, lastWhatsAppEvent: 1 } }).catch(() => null);
+    const freshOwner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, nextRestoreRetryAt: 1, reauthRequired: 1, lastWhatsAppEvent: 1 } }).catch(() => null);
     if (!freshOwner) return false;
     const freshStatus = resolveInvalidExpirySessionStatus(freshOwner, runtime, id);
     if (isNonExpiringSessionStatus(freshStatus)) {
@@ -20672,11 +20393,6 @@ async function expireInvalidStatusSession(sessionId, expectedInvalidSinceAt) {
     }
     if (parseSessionStatusTimestamp(freshOwner.invalidStatusSinceAt) !== invalidSinceAt) {
         await reconcileInvalidStatusCleanup(freshOwner, runtime);
-        return false;
-    }
-    const leaseUntil = parseSessionStatusTimestamp(freshOwner.ownerLeaseUntil);
-    if (TFBOT_CLUSTER_ENABLED && freshOwner.ownerInstanceId && freshOwner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && leaseUntil > Date.now()) {
-        scheduleInvalidStatusCleanup(id, invalidSinceAt, Math.min(5000, leaseUntil - Date.now()));
         return false;
     }
     if (runtime?.sock && isAuthenticatedSocketOperational(runtime, runtime.sock)) {
@@ -20704,7 +20420,7 @@ async function expireInvalidStatusSession(sessionId, expectedInvalidSinceAt) {
     clearPairingChallengeTimer(id);
     clearPairingRestartWatchdog(id);
     clearPairing515SocketOpenWatchdog(id);
-    const currentOwner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, ownerInstanceId: 1, ownerLeaseUntil: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1 } }).catch(() => null);
+    const currentOwner = await db.collection('session_owners').findOne({ sessionId: id }, { projection: { connectionStatus: 1, status: 1, invalidStatusSinceAt: 1, invalidStatusExpiresAt: 1, nextRestoreRetryAt: 1, lastWhatsAppEvent: 1 } }).catch(() => null);
     if (!currentOwner || isNonExpiringSessionStatus(resolveInvalidExpirySessionStatus(currentOwner, runtime, id)) || parseSessionStatusTimestamp(currentOwner.invalidStatusSinceAt) !== invalidSinceAt) {
         if (currentOwner) await reconcileInvalidStatusCleanup(currentOwner, runtime);
         return false;
@@ -20867,8 +20583,6 @@ async function cleanupExpiredUnconnectedSessionsInternal() {
         const sessionAgeMs = sessionTimestamp ? cleanupNow - sessionTimestamp : 0;
         const sessionExpiryMs = SESSION_UNCONNECTED_TTL_MS;
         const isReauthExpired = status === 'reauth_required' || owner.reauthRequired === true;
-        const ownerLeaseUntil = new Date(owner.ownerLeaseUntil || 0).getTime();
-        if (TFBOT_CLUSTER_ENABLED && owner.ownerInstanceId && owner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > cleanupNow && owner.connectionStatus !== 'duplicate_account' && !owner.duplicateAccountOf && owner.reauthRequired !== true) continue;
         const liveSessionLock = await db.collection('session_runtime_locks').findOne({ _id: staleSessionId, leaseUntil: { $gt: new Date(cleanupNow) } }, { projection: { _id: 1, owner: 1 } }).catch(() => null);
         if (liveSessionLock && liveSessionLock.owner !== processInstanceId) continue;
         const liveAccountLock = await db.collection('session_account_runtime_locks').findOne({ sessionId: staleSessionId, leaseUntil: { $gt: new Date(cleanupNow) } }, { projection: { _id: 1, owner: 1 } }).catch(() => null);
@@ -20933,7 +20647,6 @@ async function cleanupExpiredUnconnectedSessionsInternal() {
                 reconnectTimers.delete(staleSessionId);
             }
             if (isDeadReauthRecord) {
-                await db.collection('session_owners').updateOne({ sessionId: staleSessionId, reauthRequired: true }, { $unset: { ownerInstanceId: 1, ownerInstanceUrl: 1, ownerDeploymentId: 1, ownerLeaseUntil: 1 } }).catch(() => {});
             }
             await deleteMongoSession(staleSessionId);
             staleRemoved++;
@@ -21023,7 +20736,7 @@ async function loadExistingSessions() {
             const challengeAt = new Date(owner.pairingChallengeStartedAt || owner.pairingStartedAt || runtime?.pairingChallengeStartedAt || owner.createdAt || idTimestamp || now).getTime();
             const challengeStartedAt = Number.isFinite(challengeAt) && challengeAt > 0 ? challengeAt : now;
             if (now - challengeStartedAt >= PAIRING_CHALLENGE_TTL_MS) {
-                const expiryResult = await expireUnregisteredPairingSession({ ...owner, sessionId, pairingPending: true, pairingAttemptPending: true, pairingChallengeStartedAt: new Date(challengeStartedAt), ownerInstanceId: owner.ownerInstanceId || TFBOT_CLUSTER_INSTANCE_ID }, 'startup_expired_unregistered_pairing');
+                const expiryResult = await expireUnregisteredPairingSession({ ...owner, sessionId, pairingPending: true, pairingAttemptPending: true, pairingChallengeStartedAt: new Date(challengeStartedAt) }, 'startup_expired_unregistered_pairing');
                 console.info('[session-restore-expired-pairing-skipped]', { sessionId, challengeAgeMs: now - challengeStartedAt, ttlMs: PAIRING_CHALLENGE_TTL_MS, removed: expiryResult?.removed === true, pending: expiryResult?.pending === true, reason: expiryResult?.reason || null });
             } else {
                 await db.collection('session_owners').updateOne(
@@ -21054,31 +20767,11 @@ async function loadExistingSessions() {
         candidates.push({ sessionId, number, lid, credentials, credentialsValid: true, timestampFromId: Number(sessionId.match(/^session_(\d+)/)?.[1] || 0) });
     }
     const identityCandidates = candidates.filter(candidate => candidate.credentialsValid && (candidate.number || candidate.lid));
-    const deferredLivePeerCandidates = [];
     const restorableCandidates = identityCandidates.filter(candidate => {
         const owner = owners.get(candidate.sessionId) || {};
-        const ownerLeaseUntil = new Date(owner.ownerLeaseUntil || 0).getTime();
-        const isOwnedByLivePeer = TFBOT_CLUSTER_ENABLED && owner.ownerInstanceId && owner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && ownerLeaseUntil > now && !isPreviousDeploymentOwnerOnCurrentHost(owner) && owner.connectionStatus !== 'duplicate_account' && !owner.duplicateAccountOf && owner.reauthRequired !== true;
         const status = String(owner.connectionStatus || '').toLowerCase();
-        if (isOwnedByLivePeer) {
-            deferredLivePeerCandidates.push({ candidate, owner });
-            return false;
-        }
         return owner.whatsappForbidden !== true && Number(owner.lastDisconnectCode || 0) !== 403 && status !== 'forbidden_wait' && !owner.reauthRequired && !owner.duplicateAccountOf && status !== 'duplicate_account' && status !== 'reauth_required' && status !== 'pairing_expired';
     });
-    for (const deferred of deferredLivePeerCandidates) {
-        const ownerLeaseUntilAt = new Date(deferred.owner.ownerLeaseUntil || 0).getTime();
-        const retryNotBeforeAt = Number.isFinite(ownerLeaseUntilAt) && ownerLeaseUntilAt > now ? ownerLeaseUntilAt : 0;
-        const retryDelay = scheduleSessionLockRetry(deferred.candidate.sessionId, false, normalizeConnectionFormat(deferred.owner.format || deferred.owner.Format || 'pair'), retryNotBeforeAt);
-        const nextRestoreRetryAt = retryDelay ? new Date(Date.now() + retryDelay) : null;
-        if (retryDelay && db) {
-            await db.collection('session_owners').updateOne(
-                { sessionId: deferred.candidate.sessionId, ownerInstanceId: deferred.owner.ownerInstanceId, ownerLeaseUntil: deferred.owner.ownerLeaseUntil },
-                { $set: { nextRestoreRetryAt, lastRestoreError: 'waiting_for_previous_owner_lease_to_expire', statusUpdatedAt: new Date(), updatedAt: new Date() } }
-            ).catch(error => console.warn('[session-restore-deferred-retry-state-save-failed]', { sessionId: deferred.candidate.sessionId, error: error?.message || String(error) }));
-        }
-        console.info('[session-restore-deferred-live-owner]', { sessionId: deferred.candidate.sessionId, previousOwner: deferred.owner.ownerInstanceUrl || deferred.owner.ownerInstanceId || null, currentOwner: TFBOT_CLUSTER_INSTANCE_HOST, ownerLeaseUntil: deferred.owner.ownerLeaseUntil || null, retryInMs: retryDelay || null, nextRestoreRetryAt: nextRestoreRetryAt?.toISOString() || null, retryScheduledBeforeWorkerActivation: !!retryDelay, action: 'retry_after_previous_worker_releases_runtime_and_account_locks' });
-    }
     const parent = identityCandidates.map((_, index) => index);
     const findRoot = index => {
         let root = index;
@@ -21127,21 +20820,15 @@ async function loadExistingSessions() {
     for (const group of groups.values()) {
         const eligible = group.filter(item => restorableIds.has(item.sessionId));
         if (!eligible.length) {
-            console.warn('[session-account-group-no-restorable-session]', { sessionCount: group.length, sessions: group.map(item => { const owner = owners.get(item.sessionId) || {}; return { sessionId: item.sessionId, status: String(owner.connectionStatus || owner.status || 'unknown'), reauthRequired: owner.reauthRequired === true, duplicate: !!owner.duplicateAccountOf, ownerLeaseActive: new Date(owner.ownerLeaseUntil || 0).getTime() > now, previousDeploymentOnThisHost: isPreviousDeploymentOwnerOnCurrentHost(owner) }; }), action: 'preserve_auth_and_report_exact_restore_block_reason' });
+            console.warn('[session-account-group-no-restorable-session]', { sessionCount: group.length, sessions: group.map(item => { const owner = owners.get(item.sessionId) || {}; return { sessionId: item.sessionId, status: String(owner.connectionStatus || owner.status || 'unknown'), reauthRequired: owner.reauthRequired === true, duplicate: !!owner.duplicateAccountOf }; }), action: 'preserve_auth_and_report_exact_restore_block_reason' });
             continue;
         }
         eligible.sort((a, b) => Number(b.credentials?.registered === true) - Number(a.credentials?.registered === true) || b.timestampFromId - a.timestampFromId || Number(owners.get(b.sessionId)?.connectedSince || 0) - Number(owners.get(a.sessionId)?.connectedSince || 0));
         const selectedSession = eligible[0];
         const selectedOwner = owners.get(selectedSession.sessionId) || {};
-        sessionsToRestore.push({ sessionId: selectedSession.sessionId, format: normalizeConnectionFormat(selectedOwner.format || selectedOwner.Format || 'pair'), previousOwner: selectedOwner.ownerInstanceUrl || selectedOwner.ownerInstanceId || null });
+        sessionsToRestore.push({ sessionId: selectedSession.sessionId, format: normalizeConnectionFormat(selectedOwner.format || selectedOwner.Format || 'pair') });
         for (const duplicate of group.filter(item => item.sessionId !== selectedSession.sessionId)) {
             const duplicateOwner = owners.get(duplicate.sessionId) || {};
-            const leaseUntil = new Date(duplicateOwner.ownerLeaseUntil || 0).getTime();
-            const livePeer = TFBOT_CLUSTER_ENABLED && duplicateOwner.ownerInstanceId && duplicateOwner.ownerInstanceId !== TFBOT_CLUSTER_INSTANCE_ID && leaseUntil > now && duplicateOwner.connectionStatus !== 'duplicate_account' && !duplicateOwner.duplicateAccountOf && duplicateOwner.reauthRequired !== true;
-            if (livePeer) {
-                console.warn('[session-account-duplicate-preserved-live-peer]', { keptSessionId: selectedSession.sessionId, preservedSessionId: duplicate.sessionId, action: 'do_not_delete_data_while_other_render_instance_lease_is_live' });
-                continue;
-            }
             try {
                 await db.collection('session_owners').updateOne(
                     { sessionId: duplicate.sessionId },
@@ -21158,10 +20845,10 @@ async function loadExistingSessions() {
     let restorePendingCount = 0;
     let restoreFailureCount = 0;
     await Promise.all(sessionsToRestore.map(async restoredSession => {
-        const { sessionId, format: restoredFormat, previousOwner } = restoredSession;
+        const { sessionId, format: restoredFormat } = restoredSession;
         const restoreAttempt = Number(sessionLockRetryAttempts.get(sessionId) || 0) + 1;
         try {
-            console.info('[session-restore-start]', { sessionId, previousOwner, currentOwner: TFBOT_CLUSTER_INSTANCE_HOST, credentialsValid: true, socketAuthenticated: false, socketReady: false, restoreAttempt, format: restoredFormat });
+            console.info('[session-restore-start]', { sessionId, currentWorker: TFBOT_CLUSTER_INSTANCE_HOST, generation: tfbotWorkerSelectionGeneration || null, credentialsValid: true, socketAuthenticated: false, socketReady: false, restoreAttempt, format: restoredFormat });
             await startAdamBot(sessionId, false, restoredFormat, true);
             restoreStartedCount++;
             const runtime = activeSessions.get(sessionId);
@@ -21169,7 +20856,7 @@ async function loadExistingSessions() {
             const socketReady = isWhatsAppSocketReady(runtime, runtime?.sock);
             if (socketAuthenticated) restoreSuccessCount++;
             else restorePendingCount++;
-            console.info('[session-restore-result]', { sessionId, previousOwner, currentOwner: TFBOT_CLUSTER_INSTANCE_HOST, credentialsValid: !!(runtime?.authState?.creds?.registered === true || owners.get(sessionId)?.everAuthenticated === true || owners.get(sessionId)?.everConnected === true), socketAuthenticated, socketReady, restoreAttempt, restoreError: null, nextRetryAt: null, startAccepted: true, socketOpenPending: !socketReady });
+            console.info('[session-restore-result]', { sessionId, currentWorker: TFBOT_CLUSTER_INSTANCE_HOST, generation: tfbotWorkerSelectionGeneration || null, credentialsValid: !!(runtime?.authState?.creds?.registered === true || owners.get(sessionId)?.everAuthenticated === true || owners.get(sessionId)?.everConnected === true), socketAuthenticated, socketReady, restoreAttempt, restoreError: null, nextRetryAt: null, startAccepted: true, socketOpenPending: !socketReady });
         } catch (error) {
             restoreFailureCount++;
             const errorText = String(error?.message || error).slice(0, 220);
@@ -21178,11 +20865,11 @@ async function loadExistingSessions() {
             const nextRetryAt = retryDelay ? new Date(nowAt.getTime() + retryDelay) : null;
             if (!/session_runtime_lock_owned_elsewhere|account_runtime_lock_owned_elsewhere/.test(errorText)) {
                 await db.collection('session_owners').updateOne(
-                    { sessionId, $or: [{ ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID }, { ownerLeaseUntil: { $lte: nowAt } }, { ownerInstanceId: { $exists: false } }] },
+                    { sessionId },
                     { $set: { connectionStatus: 'reconnexion', socketAuthenticated: false, socketReady: false, lastRestoreAt: nowAt, lastRestoreError: errorText, lastRestoreErrorHash: shortLogHash(errorText), restoreAttemptCount: restoreAttempt, nextRestoreRetryAt: nextRetryAt, statusUpdatedAt: nowAt, updatedAt: nowAt } }
                 ).catch(databaseError => console.warn('[session-restore-status-write-failed]', { sessionId, error: databaseError?.message || String(databaseError) }));
             }
-            console.error('[session-restore-start-failed]', { sessionId, previousOwner, currentOwner: TFBOT_CLUSTER_INSTANCE_HOST, credentialsValid: true, socketAuthenticated: false, socketReady: false, restoreAttempt, restoreError: errorText, errorHash: shortLogHash(errorText), nextRetryAt: nextRetryAt?.toISOString() || null, retryInMs: retryDelay || null });
+            console.error('[session-restore-start-failed]', { sessionId, credentialsValid: true, socketAuthenticated: false, socketReady: false, restoreAttempt, restoreError: errorText, errorHash: shortLogHash(errorText), nextRetryAt: nextRetryAt?.toISOString() || null, retryInMs: retryDelay || null });
         }
     }));
     const summary = {
@@ -21450,12 +21137,6 @@ async function shutdownServer(signal) {
     const lockSessionIds = new Set([...sessionRuntimeLockTimers.keys(), ...sessionAccountRuntimeLocks.keys()]);
     for (const sessionId of lockSessionIds) await releaseSessionRuntimeLock(sessionId);
     if (db) {
-        try {
-            await db.collection('session_owners').updateMany(
-                { ownerInstanceId: TFBOT_CLUSTER_INSTANCE_ID },
-                { $set: { ownerLeaseUntil: new Date(Date.now() - 1000), ownerUpdatedAt: new Date() } }
-            );
-        } catch (error) { console.warn('[server-shutdown-owner-lease-expire-failed]', error?.message || String(error)); }
         try { await db.collection('session_runtime_locks').deleteMany({ owner: processInstanceId }); } catch (error) { console.warn('[server-shutdown-session-lock-cleanup-failed]', error?.message || String(error)); }
         try { await db.collection('session_account_runtime_locks').deleteMany({ owner: processInstanceId }); } catch (error) { console.warn('[server-shutdown-account-lock-cleanup-failed]', error?.message || String(error)); }
         try { await db.collection('session_runtime_locks').deleteMany({ leaseUntil: { $lte: new Date() } }); } catch (error) { console.warn('[server-shutdown-expired-session-lock-cleanup-failed]', error?.message || String(error)); }
@@ -21493,8 +21174,7 @@ async function main() {
         clusterServingDomains: TFBOT_ROUTER_SERVING_DOMAINS.map(item => item.host),
         clusterDomainRouter: true,
         clusterDomainDetectionUsesRenderDefaults: true,
-        clusterDomainSelectionPriority: 'tf-bot-then-tfbot3-through-tfbot6',
-        clusterDomainSelectionMode: 'strict-priority-tf-bot-then-tfbot3-only-when-previous-domain-does-not-respond',
+        clusterDomainSelectionMode: 'strict-ascending-tfbot3-tfbot4-tfbot5-tfbot6-tfbot7',
         clusterWorkerCoordinatorPollMs: TFBOT_WORKER_COORDINATOR_POLL_MS,
         clusterWorkerStartupIndependent: true,
         clusterWorkerRequiresSimultaneousStartup: false,
@@ -21514,7 +21194,6 @@ async function main() {
         accountLockBootstrapBeforeIdentity: true,
         pairAccountLockedBeforeSocket: true,
         pairActiveSessionReusedWithoutSocketReplacement: true,
-        sharedLogicalLeaseTtlIndex: 'leaseUntil_single_field',
         pairCodeWaitsForFreshQrEvent: false,
         pairCodeWaitsForConnectingOrQrEvent: true,
         pairCodeWaitsForWebSocketOpen: false,
@@ -21527,12 +21206,12 @@ async function main() {
         inboundCommandSlotReleaseMs: INBOUND_COMMAND_SLOT_RELEASE_MS,
         inboundCommandsRunInParallelByMessageUnlessStateful: true,
         pairCodeTransientRetryLimit: 5,
-        ownerPrivilegeScope: 'session-owner-only',
+        privateModeAuthorization: 'authenticated_whatsapp_session_owner_only',
         ordinaryTextDispatch: 'ignore-unless-explicit-ai-command',
         aiDispatchPolicy: 'ai-ia-asistan-iu-tfasistan-prefix-required-at-parser-and-handler',
         actionErrorExplanation: 'localized-static-fallback-no-ai-request',
         signalKeyCacheIsolation: 'deep-copy-on-cache-read-and-write-no-shared-mutable-session-object',
-        routerProbePolicy: 'keep_current_active_host_and_fail_over_only_after_a_final_send_failure; order_primary_then_tfbot3_through_tfbot6',
+        routerProbePolicy: 'select_first_healthy_worker_in_strict_ascending_order_tfbot3_to_tfbot7',
         companionDeviceMessages: 'dispatch-readable-own-device-commands-and-ignore-only-known-bot-echoes',
         pairingPendingSessionTtlMs: PAIRING_SESSION_TTL_MS,
         pairingConnectedSocketStates: [1, 'OPEN'],
@@ -21540,11 +21219,11 @@ async function main() {
         sameHostPreviousDeploymentSessionHandoff: true,
         sessionRestoreParallel: true,
         restoreDeferredRetriesRemainScheduledDuringWorkerStandby: true,
-        restoreDeferredRetriesRespectPreviousOwnerLeaseUntil: true,
+        restoreDeferredRetriesUseCurrentProcessAndWorkerGenerationFence: true,
         duplicateSessionPromotionUsesIndexedOwnerLookupFirst: true,
         duplicateSessionPromotionOwnerScanBoundedByMaxTimeMs: 8000,
         messageProcessingClaimsAreExclusive: true,
-        messageProcessingClaimsReclaimOnlyExpiredOrPreviousDeployment: true,
+        messageProcessingClaimsReclaimOnExpiryOrDifferentWorkerGenerationOrProcessFence: true,
         messageProcessingLeaseMs: MESSAGE_PROCESSING_LEASE_MS,
         authWritesAllowSessionScopedBootstrapUntilIdentity: true,
         pairingAuthPreservedOnTransientFailure: 'all_515_restart_required_events_reconnect_with_same_credentials_without_pairing_expiry_or_auth_deletion',
