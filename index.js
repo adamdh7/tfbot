@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.8';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.9';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2211,10 +2211,10 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.8-pairing-fresh-selection-and-proxy-diagnostics';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.9-single-image-caption-global-admin-list2-mongo-retention';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
-const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
+const TFBOT_REQUEST_TOKEN = String(process.env.TFBOT_REQUEST_TOKEN || 'Bot (tfbot)').trim();
 const TFBOT_CLUSTER_HEALTH_PATH = '/__tfbot/cluster/health';
 const TFBOT_ROUTER_RESOLVE_PATH = '/__tfbot/router/resolve';
 const TFBOT_ROUTER_OK_PATH = '/__tfbot/router/ok';
@@ -2463,7 +2463,8 @@ const processInstanceId = `${process.env.RENDER_INSTANCE_ID || process.env.HOSTN
 const SESSION_RUNTIME_LOCK_LEASE_MS = Math.max(30000, Math.min(180000, Number(process.env.SESSION_RUNTIME_LOCK_LEASE_MS || 60000)));
 const SESSION_RUNTIME_LOCK_RENEW_MS = Math.max(5000, Math.min(SESSION_RUNTIME_LOCK_LEASE_MS / 3, Number(process.env.SESSION_RUNTIME_LOCK_RENEW_MS || 12000)));
 const SESSION_RUNTIME_LOCK_SAFETY_MS = Math.max(5000, Math.min(30000, Number(process.env.SESSION_RUNTIME_LOCK_SAFETY_MS || 20000)));
-const BAILEYS_RETRY_MESSAGE_TTL_SECONDS = Math.max(3600, Number(process.env.BAILEYS_RETRY_MESSAGE_TTL_SECONDS || 604800));
+const BAILEYS_RETRY_MESSAGE_TTL_SECONDS = Math.max(3600, Math.min(604800, Number(process.env.BAILEYS_RETRY_MESSAGE_TTL_SECONDS || 259200)));
+const BAILEYS_QUOTED_MESSAGE_TTL_MS = Math.max(3600000, Math.min(7 * 24 * 60 * 60 * 1000, Number(process.env.BAILEYS_QUOTED_MESSAGE_TTL_MS || 259200000)));
 const PROCESSED_MESSAGE_RETENTION_MS = Math.max(60000, Number(process.env.PROCESSED_MESSAGE_RETENTION_MS || 86400000));
 const MESSAGE_PROCESSING_LEASE_MS = Math.max(30000, Math.min(180000, Number(process.env.MESSAGE_PROCESSING_LEASE_MS || 60000)));
 let mongoClient;
@@ -4262,7 +4263,7 @@ function persistQuotedMessageForCommands(sessionId, message, aliases = []) {
             ? message.messageTimestamp.toNumber()
             : Number(message.messageTimestamp || 0);
         const messageFormat = getWhatsAppMessageFormat(message);
-        const retainMediaPayload = mediaMessage && (mediaInfo.viewOnce === true || key.fromMe !== true);
+        const retainMediaPayload = mediaMessage && mediaInfo.viewOnce === true;
         const record = {
             _id: `quoted:${sessionId}:${messageId}`,
             sessionId,
@@ -4280,7 +4281,7 @@ function persistQuotedMessageForCommands(sessionId, message, aliases = []) {
             message: retainMediaPayload ? message.message : null,
             messageTimestamp: Number.isFinite(timestampValue) && timestampValue > 0 ? timestampValue : Math.floor(now / 1000),
             createdAt: new Date(now),
-            expireAt: new Date(now + 7 * 24 * 60 * 60 * 1000)
+            expireAt: new Date(now + BAILEYS_QUOTED_MESSAGE_TTL_MS)
         };
         if (retainMediaPayload && record.message && !record.message.viewOnce && mediaInfo.viewOnce === true) record.message = { ...record.message, viewOnce: true };
         const persistenceKey = record._id;
@@ -5810,6 +5811,7 @@ async function connectMongo(options = {}) {
             await db.collection('lid_phone_mappings').deleteMany({ updatedAt: { $lt: new Date(Date.now() - LID_PHONE_MAPPING_RETENTION_MS) } });
             await db.collection('lid_phone_mappings').deleteMany({ sessionId: { $exists: false } });
             await db.collection('baileys_outgoing_messages').deleteMany({ createdAt: { $lt: new Date(Date.now() - BAILEYS_RETRY_MESSAGE_TTL_SECONDS * 1000) } });
+            await db.collection('baileys_quoted_messages').deleteMany({ createdAt: { $lt: new Date(Date.now() - BAILEYS_QUOTED_MESSAGE_TTL_MS) } });
         } catch (retentionCleanupError) {
             console.warn('[mongo-retention-initial-cleanup-failed]', retentionCleanupError?.message || String(retentionCleanupError));
         }
@@ -9603,7 +9605,7 @@ app.use((req, res, next) => {
 
 app.use(async (req, res, next) => {
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath);
+    const isAdminSessionApi = /^\/api\/sessions(?:\/|$)/i.test(requestPath) || requestPath === '/list2';
     if (!TFBOT_CLUSTER_ENABLED || req.method === 'OPTIONS' || isValidClusterHop(req) && !isAdminSessionApi) return next();
     if (requestPath === '/ok' || requestPath === TFBOT_CLUSTER_HEALTH_PATH || requestPath === TFBOT_ROUTER_OK_PATH || requestPath === TFBOT_ROUTER_RESOLVE_PATH || requestPath === TFBOT_WORKER_CONTROL_PATH || requestPath === TFBOT_WORKER_POLL_PATH || requestPath === TFBOT_WORKER_FAILURE_PATH || requestPath.startsWith('/__tfbot/router/')) return next();
     const requestHost = normalizeTfbotHost(req.get('host') || req.hostname || '');
@@ -9615,7 +9617,7 @@ app.use(async (req, res, next) => {
         req.headers['x-tfbot-pairing-request-id'] = pairingRouteRequestId;
         res.setHeader('X-TFBOT-Pairing-Request-Id', pairingRouteRequestId);
     }
-    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/list2' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && sameOriginFrontendApiRequest || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
+    const proxyPathIsPublic = proxyAuthPath === '/list' || proxyAuthPath === '/list/events' || proxyAuthPath === '/list/snapshot.json' || proxyAuthPath === '/logs.txt' || proxyAuthPath === '/' && isAllowedEmbeddedHomeRequest(req) || ['/get-code', '/upload-qr'].includes(proxyAuthPath) && sameOriginFrontendApiRequest || isSignedTFConfirmationRequest(req) || isTFConfirmationPendingRequest(req) || /(?:^|\/)TF-[A-Za-z0-9_-]{1,80}(?:\/.*)?$/i.test(proxyAuthPath) || isEmbeddedStaticAssetRequest(req);
     if (!proxyPathIsPublic && !isAuthorizedAdmin(req)) {
         if (isPairingRoute) console.warn('[tfbot-pairing-route-rejected-before-routing]', { requestId: pairingRouteRequestId, requestHost, origin: String(req.get('origin') || '').slice(0, 180) || null, referer: String(req.get('referer') || '').slice(0, 220) || null, sameOriginAccepted: sameOriginFrontendApiRequest, clusterHop: isValidClusterHop(req), reason: 'pairing_request_not_authorized_by_public_origin_rule' });
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
@@ -9721,7 +9723,7 @@ app.use(async (req, res, next) => {
 app.use((req, res, next) => {
     if (!TFBOT_CLUSTER_ENABLED || !db || req.method === 'OPTIONS' || isValidClusterHop(req) || normalizeTfbotRequestPath(req.path || '') === '/ok' || normalizeTfbotRequestPath(req.path || '') === TFBOT_CLUSTER_HEALTH_PATH || String(req.path || '') === TFBOT_WORKER_CONTROL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_POLL_PATH || normalizeTfbotRequestPath(req.path || '') === TFBOT_WORKER_FAILURE_PATH || normalizeTfbotRequestPath(req.path || '').startsWith('/__tfbot/router/')) return next();
     const requestPath = normalizeTfbotRequestPath(req.path || '/');
-    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/logs.txt' || requestPath === '/list2') return next();
+    if (requestPath === '/list' || requestPath === '/list/events' || requestPath === '/logs.txt') return next();
     if (/\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf)$/i.test(requestPath)) return next();
     void registerCurrentClusterInstance(false).catch(error => console.warn('[cluster-instance-page-touch-failed]', { path: requestPath, error: error?.message || String(error) }));
     clusterInFlightRequests++;
@@ -9744,7 +9746,6 @@ app.use((req, res, next) => {
         if (isAllowedEmbeddedHomeRequest(req)) return next();
         return sendAccessDeniedPage(req, res);
     }
-    if (requestPath === '/list2') return next();
     if (['/get-code', '/upload-qr'].includes(requestPath) && isSameOriginFrontendApiRequest(req)) return next();
     if (requestPath === '/get-code') {
         let originHost = null;
@@ -10551,7 +10552,7 @@ async function proxyClusterRequest(req, res, instance, timeoutOverride = TFBOT_C
     }
     const contentType = String(req.get('Content-Type') || '');
     if (contentType) headers['Content-Type'] = contentType;
-    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/'))) headers['X-TFBOT-Admin-Forwarded'] = '1';
+    if (/^\/api\/sessions(?:\/|$)/i.test(normalizeTfbotRequestPath(req.path || '/')) || normalizeTfbotRequestPath(req.path || '/') === '/list2') headers['X-TFBOT-Admin-Forwarded'] = '1';
     const authorization = String(req.get('Authorization') || '');
     if (authorization) headers.Authorization = authorization;
     const controller = new AbortController();
@@ -12279,31 +12280,33 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     const language = sendOptions.language || 'ht';
     const preserveFormatting = sendOptions.preserveFormatting === true || hasWhatsAppFormatting(exactCaptionMode ? sendOptions.exactCaption : text);
     const fullCaption = exactCaptionMode ? normalizeCaptionText(sendOptions.exactCaption) : null;
-    const selectedBodies = exactCaptionMode ? splitExactCaptionText(fullCaption, MAX_WHATSAPP_CAPTION_CHARS) : splitCaptionBodies(type, text, userName, MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting, ownerName, language);
+    let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
+    const imageWasRequested = !!deliveryImageBuffer?.length;
+    const caption = exactCaptionMode ? fullCaption : buildCaption(type, text, userName, preserveFormatting, ownerName, language);
+    const selectedBodies = imageWasRequested ? [caption] : exactCaptionMode ? splitExactCaptionText(fullCaption, MAX_WHATSAPP_CAPTION_CHARS) : splitCaptionBodies(type, text, userName, MAX_WHATSAPP_CAPTION_CHARS, preserveFormatting, ownerName, language);
     const messageOptions = { ...(sendOptions.messageOptions || {}) };
-    const resolveCaption = body => exactCaptionMode ? body : buildCaption(type, body, userName, preserveFormatting, ownerName, language);
     const resolveMentions = body => Array.isArray(sendOptions.mentions) && sendOptions.mentions.length ? sendOptions.mentions.filter(mention => body.includes(`@${String(mention).split('@')[0]}`)) : [];
     const sendPayload = value => directPrivateCommandSend ? sendFastMessageWithDiagnostics(sock, jid, value, messageOptions, 'formatted_command_response') : queuedSendMessage(sock, jid, value, messageOptions, sendOptions.commandFormat === true ? 0 : 220);
-    let deliveryImageBuffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer.buffer, imageBuffer.byteOffset, imageBuffer.byteLength) : null;
-    if (sendOptions.skipImage === true) deliveryImageBuffer = null;
     if (deliveryImageBuffer?.length && sendOptions.preserveSourceImage !== true) {
         try {
             deliveryImageBuffer = await normalizeOutgoingImageBuffer(deliveryImageBuffer);
         } catch (imageNormalizationError) {
-            console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), imageKeptAsUnavailable: true });
-            deliveryImageBuffer = null;
+            const imageDeliveryError = new Error('whatsapp_outgoing_image_normalization_failed');
+            imageDeliveryError.tfbotImageDeliveryFailed = true;
+            imageDeliveryError.cause = imageNormalizationError;
+            console.error('[whatsapp-outgoing-image-normalization-failed]', { action: String(type || 'Message'), errorName: imageNormalizationError?.name || 'Error', error: String(imageNormalizationError?.message || imageNormalizationError).slice(0, 220), actionTaken: 'keep_image_caption_delivery_and_fail_without_text_fallback' });
+            throw imageDeliveryError;
         }
     }
-    const commandRequiresImage = sendOptions.commandFormat === true && sendOptions.skipImage !== true;
-    if (!deliveryImageBuffer?.length && commandRequiresImage) {
+    const commandRequiresImage = sendOptions.commandFormat === true;
+    if (!deliveryImageBuffer?.length && commandRequiresImage || imageWasRequested && !deliveryImageBuffer?.length) {
         const imageUnavailableError = new Error('command_logo_image_unavailable');
         imageUnavailableError.tfbotImageDeliveryFailed = true;
         throw imageUnavailableError;
     }
-    if (!deliveryImageBuffer?.length) console.warn('[whatsapp-outgoing-image-unavailable]', { action: String(type || 'Message'), textParts: selectedBodies.length, formattingPreserved: true });
     const isMediaUploadRateLimit = error => /media upload failed on all hosts|request rate limit|rate.?limit|status code 429|\b429\b|status code 503|\b503\b|throttl|backing.?store|upload.*temporar/i.test(String(error?.message || error || ''));
     const delayForMediaRetry = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const sendImageWithFallback = async imagePayload => {
+    const sendImageWithRetry = async imagePayload => {
         try {
             const result = await sendPayload(imagePayload);
             if (!result?.key?.id) throw new Error('whatsapp_image_caption_send_unconfirmed');
@@ -12320,21 +12323,22 @@ async function sendImageCaptioned(sock, jid, imageBuffer, type, text, userName, 
     };
     let lastResult = null;
     for (let index = 0; index < selectedBodies.length; index++) {
-        const caption = resolveCaption(selectedBodies[index]);
-        const mentionOptions = resolveMentions(selectedBodies[index]);
+        const body = selectedBodies[index];
+        const partCaption = imageWasRequested ? caption : exactCaptionMode ? body : buildCaption(type, body, userName, preserveFormatting, ownerName, language);
+        const mentionOptions = resolveMentions(body);
         const sendOptionsForPart = mentionOptions.length ? { mentions: mentionOptions } : {};
-        if (index === 0 && deliveryImageBuffer?.length) {
-            const imagePayload = { image: deliveryImageBuffer, caption, ...sendOptionsForPart };
+        if (imageWasRequested) {
+            const imagePayload = { image: deliveryImageBuffer, caption: partCaption, ...sendOptionsForPart };
             try {
-                lastResult = await sendImageWithFallback(imagePayload);
-                continue;
+                lastResult = await sendImageWithRetry(imagePayload);
             } catch (imageSendError) {
                 const imageDeliveryError = imageSendError instanceof Error ? imageSendError : new Error(String(imageSendError || 'whatsapp_image_caption_send_failed'));
                 imageDeliveryError.tfbotImageDeliveryFailed = true;
                 throw imageDeliveryError;
             }
+            continue;
         }
-        lastResult = await sendPayload({ text: caption, ...sendOptionsForPart });
+        lastResult = await sendPayload({ text: partCaption, ...sendOptionsForPart });
     }
     return lastResult;
 }
@@ -12678,7 +12682,7 @@ async function performAdminSessionRemovalOnThisWorker(operationId, sessionId, no
                 const exactDisconnectCaption = buildCaption(notice.title, formattedNotice, displayName, true, '*_Bot (tfbot)_*', language);
                 const ownLid = getAuthenticatedLid(socket.user || null, runtime.authState?.creds || null);
                 const noticeJid = ownLid || `${phone}@s.whatsapp.net`;
-                const sent = await sendImageCaptioned(socket, noticeJid, null, notice.title, formattedNotice, displayName, { ownerName: '*_Bot (tfbot)_*', language, exactCaption: exactDisconnectCaption, commandFormat: true, directSend: true, skipImage: true });
+                const sent = await sendImageCaptioned(socket, noticeJid, adamLogoBuffer, notice.title, formattedNotice, displayName, { ownerName: '*_Bot (tfbot)_*', language, exactCaption: exactDisconnectCaption, commandFormat: true, directSend: true, preserveSourceImage: true });
                 if (!sent?.key?.id || !sent?.message) throw new Error('session_disconnect_notice_send_not_confirmed');
                 noticeSent = true;
                 const persistenceTask = persistOutgoingRetryMessage(id, noticeJid, sent, [noticeJid, `${phone}@s.whatsapp.net`, ownLid, socket.user?.id, socket.user?.phoneNumber, sent.key?.remoteJidAlt].filter(Boolean), phone, socket.user?.id || socket.user?.phoneNumber || '', ownLid, 'admin_disconnect_notice');
@@ -12859,7 +12863,10 @@ async function runAdminBulkSessionOperation(operationId, sessionIds) {
         db.collection('processed_messages').deleteMany({}),
         db.collection('lid_phone_mappings').deleteMany({}),
         db.collection('baileys_outgoing_messages').deleteMany({}),
-        db.collection('baileys_quoted_messages').deleteMany({})
+        db.collection('baileys_quoted_messages').deleteMany({}),
+        db.collection('group_settings').deleteMany({}),
+        db.collection('group_del2').deleteMany({}),
+        db.collection('group_del3').deleteMany({})
     ]);
     const cleanupFailures = cleanupResults.filter(item => item.status === 'rejected');
     sessionOwnersCache.clear();
@@ -13072,7 +13079,30 @@ function isBotIframeDocumentRequest(req, html = '') {
     return false;
 }
 
-app.get('/list2', (req, res) => res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0').status(200).json({ ok: true, route: '/list2', state: 'ready', message: 'Wout piblik la disponib.' }));
+app.get('/list2', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    if (!isAuthorizedAdmin(req)) return res.status(401).json({ ok: false, route: '/list2', error: 'token_required' });
+    try {
+        if (await ensureAdminApiRunsOnActiveWorker(req, res)) return;
+        if (!db || TFBOT_CLUSTER_COORDINATOR_ONLY || TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping)) return res.status(503).json({ ok: false, route: '/list2', error: 'admin_global_disconnect_worker_unavailable', workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, retryable: true });
+        const runningOperation = await db.collection(ADMIN_SESSION_OPERATIONS_COLLECTION).findOne({ type: 'bulk', status: 'running' }, { projection: { operationId: 1, count: 1, status: 1 } });
+        if (runningOperation) return res.status(202).json({ ok: true, route: '/list2', state: 'running', operationId: runningOperation.operationId || runningOperation._id, count: Number(runningOperation.count || 0), alreadyRunning: true });
+        const sessionIds = await getAllAdminSessionIds();
+        const operationId = crypto.randomBytes(12).toString('hex');
+        await createAdminSessionOperation(operationId, 'bulk', sessionIds);
+        console.warn('[admin-global-disconnect-requested]', { operationId, sessionCount: sessionIds.length, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, source: 'authenticated_list2_route', notices: 'image_caption', action: 'remove_all_sessions_through_owner_workers' });
+        setImmediate(() => {
+            void runAdminBulkSessionOperation(operationId, sessionIds).catch(async error => {
+                await appendAdminSessionOperationStep(operationId, null, 'erè', 'failed', 'Operasyon global la echwe.', error?.message || String(error), { failed: 1 }).catch(() => {});
+                await finishAdminSessionOperation(operationId, 'failed', 'echwe', 'Operasyon global la pa t kapab fini.').catch(() => {});
+            });
+        });
+        return res.status(202).json({ ok: true, route: '/list2', state: 'running', operationId, count: sessionIds.length, message: 'Dekoneksyon global la kòmanse.' });
+    } catch (error) {
+        console.error('[admin-global-disconnect-start-failed]', { workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, error: String(error?.message || error).slice(0, 300) });
+        return res.status(503).json({ ok: false, route: '/list2', error: 'admin_global_disconnect_start_failed', retryable: true });
+    }
+});
 
 function getUptimeString(ms) {
     let seconds = Math.floor(ms / 1000);
@@ -18379,28 +18409,27 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                                     const targetJid = String(from || rawFrom || '').trim();
                                     if (!/@g\.us$/i.test(targetJid)) throw new Error('whatsapp_group_target_required');
                                     const caption = buildCaption(action, body, pushName, true, '', messageLang);
-                                    if (Array.from(caption).length > 60000) throw new Error('group_single_message_limit_exceeded');
                                     const mentions = Array.isArray(sendOptions.mentions) ? sendOptions.mentions.filter(Boolean) : [];
                                     let imageBuffer = Buffer.isBuffer(sendOptions.image) ? sendOptions.image : sendOptions.image instanceof Uint8Array ? Buffer.from(sendOptions.image) : null;
-                                    if (imageBuffer?.length && caption.length <= MAX_WHATSAPP_CAPTION_CHARS) {
-                                        try { imageBuffer = await normalizeOutgoingImageBuffer(imageBuffer); }
-                                        catch (error) {
-                                            console.warn('[group-single-message-image-unavailable]', { sessionId, command: String(action || ''), error: String(error?.message || error).slice(0, 220), action: 'send_complete_content_as_one_text_message' });
-                                            imageBuffer = null;
-                                        }
-                                    } else {
-                                        imageBuffer = null;
+                                    if (!imageBuffer?.length) imageBuffer = Buffer.isBuffer(adamLogoBuffer) ? adamLogoBuffer : null;
+                                    if (!imageBuffer?.length) throw new Error('group_command_image_required');
+                                    try {
+                                        imageBuffer = await normalizeOutgoingImageBuffer(imageBuffer);
+                                    } catch (imageError) {
+                                        if (imageBuffer !== adamLogoBuffer && Buffer.isBuffer(adamLogoBuffer) && adamLogoBuffer.length) imageBuffer = await normalizeOutgoingImageBuffer(adamLogoBuffer);
+                                        else throw new Error('group_command_image_normalization_failed');
                                     }
-                                    const payload = imageBuffer?.length ? { image: imageBuffer, caption } : { text: caption };
+                                    if (!imageBuffer?.length) throw new Error('group_command_image_unavailable');
+                                    const payload = { image: imageBuffer, caption };
                                     if (mentions.length) payload.mentions = mentions;
                                     const messageOptions = withCommandReply(sendOptions.messageOptions || {}, targetJid);
-                                    const messageType = imageBuffer?.length ? 'image,caption' : 'text';
+                                    const messageType = 'image,caption';
                                     markCommandSending('existing_queued_group_sender_key_transport', messageType);
-                                    console.info('[group-command-single-message-start]', { sessionId, messageId: msgId, command: String(action || ''), characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType });
+                                    console.info('[group-command-single-message-start]', { sessionId, messageId: msgId, command: String(action || ''), characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType, messageCount: 1 });
                                     try {
                                         const result = await queuedSendMessageLegacy(sock, targetJid, payload, messageOptions, 0);
                                         if (!result?.key?.id) throw new Error('group_single_message_send_unconfirmed');
-                                        console.info('[group-command-single-message-sent]', { sessionId, messageId: msgId, command: String(action || ''), responseMessageId: result.key.id, characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType });
+                                        console.info('[group-command-single-message-sent]', { sessionId, messageId: msgId, command: String(action || ''), responseMessageId: result.key.id, characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType, messageCount: 1 });
                                         return result;
                                     } catch (error) {
                                         markCommandSendFailure('existing_queued_group_sender_key_transport', error);
@@ -18416,28 +18445,6 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                                     const getMentionsForPart = (partText, partIndex) => visibleMentionsExist
                                         ? originalMentions.filter(mention => String(partText || '').includes(`@${String(mention).split('@')[0]}`))
                                         : partIndex === 0 ? originalMentions : [];
-                                    const mediaCaptionKey = ['image', 'video', 'document'].find(key => Object.prototype.hasOwnProperty.call(originalPayload, key));
-                                    if (mediaCaptionKey && typeof originalPayload.caption === 'string' && Array.from(originalPayload.caption).length > MAX_WHATSAPP_CAPTION_CHARS) {
-                                        const captionParts = splitWhatsAppText(originalPayload.caption, MAX_WHATSAPP_CAPTION_CHARS);
-                                        const firstPayload = { ...originalPayload, caption: captionParts[0] };
-                                        const firstMentions = getMentionsForPart(captionParts[0], 0);
-                                        if (firstMentions.length) firstPayload.mentions = firstMentions;
-                                        else delete firstPayload.mentions;
-                                        const firstArgs = sendArgs.slice();
-                                        firstArgs[2] = firstPayload;
-                                        let lastResult = await trackedQueuedSendMessage(...firstArgs);
-                                        for (let index = 1; index < captionParts.length; index++) {
-                                            const nextPayload = { text: captionParts[index] };
-                                            const nextMentions = getMentionsForPart(captionParts[index], index);
-                                            if (nextMentions.length) nextPayload.mentions = nextMentions;
-                                            const nextArgs = sendArgs.slice();
-                                            nextArgs[2] = nextPayload;
-                                            nextArgs[3] = { ...(sendArgs[3] || {}) };
-                                            delete nextArgs[3].quoted;
-                                            lastResult = await trackedQueuedSendMessage(...nextArgs);
-                                        }
-                                        return lastResult;
-                                    }
                                     const plainTextOnly = typeof originalPayload.text === 'string' && !['image', 'video', 'audio', 'document', 'sticker', 'album', 'albumMessage', 'buttonsMessage', 'listMessage', 'templateMessage', 'location', 'contacts'].some(key => Object.prototype.hasOwnProperty.call(originalPayload, key));
                                     if (plainTextOnly && Array.from(originalPayload.text).length > MAX_WHATSAPP_TEXT_CHARS) {
                                         const textParts = splitWhatsAppText(originalPayload.text, MAX_WHATSAPP_TEXT_CHARS);
@@ -18743,15 +18750,8 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                                             }
                                             const qrCaptionSource = args.trim().length <= 700 ? args.trim() : (t.qr_generated || 'QR code generated.');
 const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` : ''}`;
-                                             const qrCaptionCanStayTogether = buildCaption(t.cmd_qr, qrCaptionText, pushName, true, activeHostName, messageLang).length <= MAX_WHATSAPP_CAPTION_CHARS;
-                                            console.info('[qr-text-result-formatting]', { sessionId, messageId: msgId, inputBytes: Buffer.byteLength(args, 'utf8'), publicUrlIncluded: !!qrPublicUrl, formatting: 'single_bold_italic_block', deliveryMode: qrCaptionCanStayTogether ? 'image_caption' : 'separate_text_message', textAndUrlKeptTogether: true });
-                                            if (qrCaptionCanStayTogether) {
-                                                await trackedSendImageCaptioned(sock, from, qrBuffer, t.cmd_qr, qrCaptionText, pushName, { preserveFormatting: true });
-                                            } else {
-                                                await trackedSendImageCaptioned(sock, from, qrBuffer, t.cmd_qr, t.qr_generated || 'QR code generated.', pushName);
-                                                const qrTextResult = await trackedQueuedSendMessage(sock, from, { text: qrCaptionText }, { quoted: m }, 220);
-                                                if (!qrTextResult?.key?.id) throw new Error('qr_text_result_send_not_confirmed');
-                                            }
+                                             console.info('[qr-text-result-formatting]', { sessionId, messageId: msgId, inputBytes: Buffer.byteLength(args, 'utf8'), publicUrlIncluded: !!qrPublicUrl, formatting: 'single_bold_italic_block', deliveryMode: 'single_image_caption_message', textAndUrlKeptTogether: true, captionCharacters: Array.from(buildCaption(t.cmd_qr, qrCaptionText, pushName, true, activeHostName, messageLang)).length });
+                                            await trackedSendImageCaptioned(sock, from, qrBuffer, t.cmd_qr, qrCaptionText, pushName, { preserveFormatting: true });
                                             terminalResponseSent = true;
                                             break;
                                         case 'qrbot': {
@@ -18859,7 +18859,7 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                                 if (metadataLien?.desc) lienTextForm += `\n\n${String(metadataLien.desc).trim()}`;
                                                 const lienCapTitle = t.cmd_lien.charAt(0).toUpperCase() + t.cmd_lien.slice(1);
                                                 const lienMessageBody = lienTextForm;
-                                                const groupProfilePicture = buildCaption(lienCapTitle, lienMessageBody, pushName, true, '', messageLang).length <= MAX_WHATSAPP_CAPTION_CHARS ? await getWhatsAppGroupProfilePictureBuffer(sock, from, 2200) : null;
+                                                const groupProfilePicture = await getWhatsAppGroupProfilePictureBuffer(sock, from, 2200);
                                                 const linkImage = groupProfilePicture || adamLogoBuffer;
                                                 await sendSingleGroupCommandMessage(lienCapTitle, lienMessageBody, { image: linkImage });
                                             } catch (e) {
