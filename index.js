@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.1';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.2';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)-2026-10-30')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2232,7 +2232,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v235.1-cluster-signal-qr-response-stability';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-15-v235.2-authenticated-coordinator-poll-live-socket-group-queues';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || '').trim() || 'tfbot';
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -2975,7 +2975,9 @@ function enqueueInboundCommand(sessionId, chatJid, execute, messageId = '', send
     const chatValue = String(chatJid || 'unknown-chat').trim();
     const chatPartition = String(getMessageQueuePartitionKey(id, chatValue, runtime) || chatValue);
     const senderValue = String(senderJid || '').trim();
-    const partitionKey = independentCommand && messageId ? `${chatPartition}|command:${String(messageId)}` : chatPartition;
+    const normalizedSenderPartition = /@g\.us$/i.test(chatValue) ? normalizeOutgoingEchoJid(senderValue) : '';
+    const orderedPartitionKey = normalizedSenderPartition ? `${chatPartition}|sender:${normalizedSenderPartition}` : chatPartition;
+    const partitionKey = independentCommand && messageId ? `${chatPartition}|command:${String(messageId)}` : orderedPartitionKey;
     let partition = queueState.partitions.get(partitionKey);
     let pendingForChat = 0;
     for (const currentPartition of queueState.partitions.values()) {
@@ -10085,7 +10087,18 @@ async function refreshTfbotActiveDomain(force = false) {
             const checked = await Promise.all(TFBOT_ROUTER_SERVING_DOMAINS.map(async domain => ({ domain, health: await probeTfbotServingDomain(domain), preparation: null })));
             const activeCheckedItem = checked.find(item => item.domain.host === previousHost) || null;
             const activeDomainHealth = activeCheckedItem?.health || null;
-            const activeWorkerOperational = !!(activeDomainHealth?.reachable === true && activeDomainHealth.suspended !== true && activeDomainHealth.renderError !== true);
+            const activeWorkerOperational = !!(
+                activeDomainHealth?.ok === true
+                && activeDomainHealth.reachable === true
+                && activeDomainHealth.healthVerified === true
+                && activeDomainHealth.workerActive === true
+                && String(activeDomainHealth.workerState || '').toLowerCase() === 'active'
+                && activeDomainHealth.databasePing === true
+                && activeDomainHealth.releaseCompatible === true
+                && normalizeTfbotHost(activeDomainHealth.activeHost || '') === previousHost
+                && !!String(activeDomainHealth.generation || '').trim()
+                && String(activeDomainHealth.generation || '') === String(previousSelection?.generation || '')
+            );
             if (previousIndex >= 0 && previousSelection?.generation) {
                 if (activeWorkerOperational) {
                     tfbotCoordinatorActiveProbeFailures.delete(previousHost);
@@ -10103,17 +10116,23 @@ async function refreshTfbotActiveDomain(force = false) {
                     healthy: true,
                     httpReachable: true,
                     lastHttpStatus: Number(activeDomainHealth.healthStatus || 200),
-                    workerActive: activeDomainHealth.workerActive === true || previousSelection.workerActive === true,
-                    workerState: String(activeDomainHealth.workerState || previousSelection.workerState || 'http_responding'),
+                    workerActive: true,
+                    workerState: 'active',
+                    databasePing: true,
+                    databaseReady: true,
+                    releaseCompatible: true,
+                    activeHost: previousHost,
+                    generation: String(activeDomainHealth.generation),
+                    releaseId: activeDomainHealth.releaseId,
                     activeSessionCount: Number(activeDomainHealth.activeSessionCount ?? previousSelection.activeSessionCount ?? 0),
-                    source: 'tfbot7-current-worker-retained-http-200'
+                    source: 'tfbot7-current-worker-retained-verified-active'
                 };
                 tfbotCoordinatorSelectionCache = retainedSelection;
                 tfbotActiveDomainCache = retainedSelection;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                 tfbotCoordinatorActiveProbeFailures.delete(previousHost);
-                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_until_its_own_endpoint_returns_an_error', failbackSuppressed: true, handoffStarted: false });
+                console.info('[tfbot-router-current-worker-retained]', { host: previousHost, selectionGeneration: previousSelection.generation, httpStatus: retainedSelection.lastHttpStatus, workerState: retainedSelection.workerState, workerActive: activeDomainHealth.workerActive === true, databasePing: activeDomainHealth.databasePing === true, reason: 'keep_selected_host_only_while_active_state_generation_and_mongodb_ping_remain_verified', failbackSuppressed: true, handoffStarted: false });
                 await persistTfbotCoordinatorSelection({ ...retainedSelection, fallbackCursor, lastProbeHost: previousHost }, 'selected-http-200');
                 return retainedSelection;
             }
@@ -10250,17 +10269,21 @@ async function refreshTfbotActiveDomain(force = false) {
                     tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        const rolledBackSelection = { ...oldSelection, checkedAt: new Date(), releaseId: TFBOT_CODE_RELEASE_ID, workerActive: true, workerState: 'active', databaseReady: true, databasePing: true, rollbackFrom: selected.host };
+                        tfbotCoordinatorSelectionCache = rolledBackSelection;
+                        tfbotActiveDomainCache = rolledBackSelection;
+                        tfbotCoordinatorSelectionAt = Date.now();
+                        tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
+                        await persistTfbotCoordinatorSelection({ ...rolledBackSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
                         console.warn('[tfbot-router-handoff-rolled-back]', { previousHost, failedNewHost: selected.host, previousGeneration: oldSelection.generation, rollbackConfirmed: true });
-                        return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
+                        return rolledBackSelection;
                     }
                     console.error('[tfbot-router-handoff-rollback-failed]', { previousHost, failedNewHost: selected.host, rollbackConfirmed: false, action: 'leave_selection_uncommitted_and_retry_infrastructure_probe' });
                 }
-                tfbotCoordinatorSelectionCache = oldSelection;
-                tfbotActiveDomainCache = oldSelection;
+                tfbotCoordinatorSelectionCache = null;
+                tfbotActiveDomainCache = null;
                 tfbotCoordinatorSelectionAt = Date.now();
                 tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
-                if (oldSelection) return oldSelection;
                 await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor, lastProbeHost: selected.host }, 'unavailable');
                 return null;
             }
@@ -10274,11 +10297,20 @@ async function refreshTfbotActiveDomain(force = false) {
                 if (handoffCompleted && oldDomain && oldSelection?.generation) {
                     const restoredOld = await sendTfbotWorkerControl(oldDomain, { ...oldSelection, releaseId: TFBOT_CODE_RELEASE_ID }, 'activate', TFBOT_ROUTER_ACTIVATE_TIMEOUT_MS);
                     if (restoredOld?.state === 'active' && restoredOld.databasePing === true) {
-                        await persistTfbotCoordinatorSelection({ ...oldSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
-                        return { ...oldSelection, workerActive: true, workerState: 'active', rollbackFrom: selected.host };
+                        const rolledBackSelection = { ...oldSelection, checkedAt: new Date(), releaseId: TFBOT_CODE_RELEASE_ID, workerActive: true, workerState: 'active', databaseReady: true, databasePing: true, rollbackFrom: selected.host };
+                        tfbotCoordinatorSelectionCache = rolledBackSelection;
+                        tfbotActiveDomainCache = rolledBackSelection;
+                        tfbotCoordinatorSelectionAt = Date.now();
+                        tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
+                        await persistTfbotCoordinatorSelection({ ...rolledBackSelection, fallbackCursor: tfbotCoordinatorFallbackCursor, lastProbeHost: previousHost }, 'selected');
+                        return rolledBackSelection;
                     }
                 }
-                if (oldSelection) return oldSelection;
+                tfbotCoordinatorSelectionCache = null;
+                tfbotActiveDomainCache = null;
+                tfbotCoordinatorSelectionAt = Date.now();
+                tfbotActiveDomainCacheAt = tfbotCoordinatorSelectionAt;
+                await persistTfbotCoordinatorSelection({ host: '', generation: crypto.randomUUID(), fallbackCursor, lastProbeHost: selected.host }, 'unavailable');
                 return null;
             }
             result.workerActive = true;
@@ -10805,13 +10837,20 @@ app.get(TFBOT_WORKER_POLL_PATH, async (req, res) => {
     if (!tfbotCoordinatorStorageReady) return res.status(503).json({ ok: false, error: 'tfbot_coordinator_initializing', message: 'Kowòdonatè a ap demare.', retryAfterMs: 1200, releaseId: TFBOT_CODE_RELEASE_ID });
     try {
         let selected = tfbotCoordinatorSelectionCache;
-        if (!selected && Date.now() >= tfbotRouterUnavailableRetryAt) {
-            tfbotRouterUnavailableRetryAt = Date.now() + 3000;
-            selected = await refreshTfbotActiveDomain(true);
+        const selectionAgeMs = tfbotCoordinatorSelectionAt ? Math.max(0, Date.now() - tfbotCoordinatorSelectionAt) : Number.POSITIVE_INFINITY;
+        const selectionExpired = !selected || !tfbotCoordinatorSelectionAt || selectionAgeMs >= TFBOT_ROUTER_COORDINATOR_CACHE_MS;
+        if (selectionExpired) {
+            if (Date.now() >= tfbotRouterUnavailableRetryAt) {
+                tfbotRouterUnavailableRetryAt = Date.now() + 3000;
+                selected = await refreshTfbotActiveDomain(true);
+            } else selected = null;
         }
-        if (!selected) return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', retryAfterMs: 3000, releaseId: TFBOT_CODE_RELEASE_ID, releaseCompatibilityKey: getTfbotReleaseCompatibilityKey(TFBOT_CODE_RELEASE_ID), lastProbeHost: tfbotCoordinatorLastProbeHost || null, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null });
+        if (!selected || selected.workerActive !== true || String(selected.workerState || '').toLowerCase() !== 'active' || selected.databasePing !== true || !selected.generation || !TFBOT_ROUTER_DOMAIN_BY_HOST.has(normalizeTfbotHost(selected.host || ''))) return res.status(503).json({ ok: false, error: 'tfbot_active_server_unavailable', message: 'Pa gen sèvè aktif ki konfime pou resevwa demann lan.', retryAfterMs: 3000, releaseId: TFBOT_CODE_RELEASE_ID, releaseCompatibilityKey: getTfbotReleaseCompatibilityKey(TFBOT_CODE_RELEASE_ID), lastProbeHost: tfbotCoordinatorLastProbeHost || null, selectionCheckedAt: tfbotCoordinatorSelectionAt ? new Date(tfbotCoordinatorSelectionAt).toISOString() : null, selectionAgeMs: Number.isFinite(selectionAgeMs) ? selectionAgeMs : null });
+        const selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(normalizeTfbotHost(selected.host));
+        const checkedAt = selected.checkedAt || new Date(tfbotCoordinatorSelectionAt || Date.now());
+        const verifiedAgeMs = Math.max(0, Date.now() - new Date(checkedAt).getTime());
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        return res.status(200).json({ ok: true, host: selected.host, url: selected.url, activeHost: selected.host, activeUrl: selected.url, generation: selected.generation, releaseId: TFBOT_CODE_RELEASE_ID, source: 'tfbot7-worker-poll', pollingIntervalMs: TFBOT_WORKER_COORDINATOR_POLL_MS });
+        return res.status(200).json({ ok: true, host: selectedDomain.host, url: selectedDomain.url, activeHost: selectedDomain.host, activeUrl: selectedDomain.url, generation: selected.generation, releaseId: TFBOT_CODE_RELEASE_ID, checkedAt: new Date(checkedAt).toISOString(), selectionAgeMs: verifiedAgeMs, healthy: true, workerActive: true, workerState: 'active', databasePing: true, source: 'tfbot7-worker-poll', pollingIntervalMs: TFBOT_WORKER_COORDINATOR_POLL_MS });
     } catch (error) {
         console.error('[tfbot-worker-poll-response-failed]', { errorName: error?.name || 'Error', error: error?.message || String(error), stack: String(error?.stack || '').slice(0, 900), releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION });
         return res.status(503).json({ ok: false, error: 'tfbot_worker_poll_unavailable', retryAfterMs: TFBOT_WORKER_COORDINATOR_POLL_MS, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION });
@@ -11165,28 +11204,34 @@ async function pollTfbotCoordinatorSelection() {
         let coordinatorReleaseId = '';
         let selectionHealth = null;
         if (!failureReason && payload) {
-            selectedHost = normalizeTfbotHost(payload.activeHost || payload.host || '');
+            const payloadHost = normalizeTfbotHost(payload.host || '');
+            const payloadActiveHost = normalizeTfbotHost(payload.activeHost || payload.host || '');
+            selectedHost = payloadActiveHost;
             selectedDomain = TFBOT_ROUTER_DOMAIN_BY_HOST.get(selectedHost) || null;
-            generation = String(payload.generation || '').slice(0, 180);
+            generation = String(payload.generation || '').trim().slice(0, 180);
             coordinatorReleaseId = normalizeTfbotReleaseId(payload.releaseId || '');
             if (!selectedDomain) failureReason = 'coordinator_selected_host_invalid';
+            else if (payloadHost && payloadActiveHost && payloadHost !== payloadActiveHost) failureReason = 'coordinator_selection_host_mismatch';
+            else if (!generation) failureReason = 'coordinator_selection_generation_missing';
+            else if (payload.workerActive === false || payload.healthy === false || payload.databasePing === false || payload.workerState && String(payload.workerState).toLowerCase() !== 'active') failureReason = 'coordinator_selection_not_active';
+            else if (Number.isFinite(Number(payload.selectionAgeMs)) && Number(payload.selectionAgeMs) > 60000) failureReason = 'coordinator_selection_stale';
+            else if (coordinatorReleaseId && !areTfbotReleasesCompatible(coordinatorReleaseId, TFBOT_CODE_RELEASE_ID)) failureReason = 'coordinator_selection_release_incompatible';
             else {
-                selectionHealth = await probeTfbotServingDomain(selectedDomain);
-                const healthConfirmed = selectionHealth?.ok === true
-                    && selectionHealth.reachable === true
-                    && selectionHealth.healthVerified === true
-                    && selectionHealth.workerActive === true
-                    && String(selectionHealth.workerState || '').toLowerCase() === 'active'
-                    && selectionHealth.databasePing === true
-                    && selectionHealth.releaseCompatible === true
-                    && normalizeTfbotHost(selectionHealth.activeHost || '') === selectedHost
-                    && !!String(selectionHealth.generation || '').trim()
-                    && (!generation || generation === String(selectionHealth.generation || ''));
-                if (!healthConfirmed) failureReason = 'coordinator_selection_target_not_confirmed_active';
-                else {
-                    generation = String(selectionHealth.generation || generation);
-                    if (!coordinatorReleaseId || !areTfbotReleasesCompatible(coordinatorReleaseId, TFBOT_CODE_RELEASE_ID)) coordinatorReleaseId = selectionHealth.releaseId;
-                }
+                if (!coordinatorReleaseId) coordinatorReleaseId = TFBOT_CODE_RELEASE_ID;
+                selectionHealth = {
+                    ok: true,
+                    reachable: true,
+                    healthVerified: true,
+                    workerActive: true,
+                    workerState: 'active',
+                    databasePing: true,
+                    releaseCompatible: true,
+                    activeHost: selectedHost,
+                    generation,
+                    releaseId: coordinatorReleaseId,
+                    verificationSource: 'authenticated_tfbot7_coordinator_poll'
+                };
+                selectionSource = 'authenticated_tfbot7_coordinator_poll';
             }
         }
         if (failureReason) {
@@ -15121,6 +15166,21 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
         }
         if (!previousSocketCleanupReady) {
             const pendingSession = activeSessions.get(sessionId);
+            const preservedSocket = pendingSession?.sock || null;
+            const preserveExistingAuthenticatedSocket = !pairingRestartRecovery
+                && !forceClosedSocketRecovery
+                && !!pendingSession
+                && !!preservedSocket
+                && preservedSocket === previousSocketRuntime?.sock
+                && isAuthenticatedSocketOperational(pendingSession, preservedSocket);
+            if (preserveExistingAuthenticatedSocket) {
+                pendingSession.lastRestoreError = String(pendingSession.lastAuthStoreCleanupError || 'signal_auth_store_not_quiescent').slice(0, 220);
+                const restored = await restoreAuthenticatedSessionRuntimeStatus(sessionId, pendingSession, preservedSocket, 'reconnect_cleanup_blocked_while_authenticated_socket_remained_open');
+                if (restored) {
+                    console.warn('[session-reconnect-aborted-live-socket-preserved]', { sessionId, socketKeptOpen: true, authenticatedSocketOperational: true, authStoreCleanupError: String(pendingSession.lastAuthStoreCleanupError || 'signal_auth_store_not_quiescent').slice(0, 180), newSocketCreated: false, action: 'retain_existing_authenticated_socket_and_continue_message_processing' });
+                    return pendingSession;
+                }
+            }
             if (pendingSession) {
                 pendingSession.status = 'reconnexion';
                 pendingSession.active = false;
