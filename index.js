@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.3';
+const TFBOT_CLUSTER_CODE_REVISION = 'v235.6';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -2211,7 +2211,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.4-pairing-proxy-and-api-errors';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.6-active-worker-pairing-and-single-group-messages';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = 'Bot (tfbot)';
@@ -9512,18 +9512,19 @@ function injectAdScriptsIntoHtml(value) {
 function isSameOriginFrontendApiRequest(req) {
     const requestHost = String(req.get('host') || '').toLowerCase();
     if (!requestHost) return false;
+    const trustedFrontendHosts = new Set([requestHost, 'bot.adamdh7.org']);
     const originValue = String(req.get('origin') || '').trim();
     if (originValue) {
         try {
             const origin = new URL(originValue);
-            if (origin.protocol === 'https:' && origin.host.toLowerCase() === requestHost) return true;
+            if (origin.protocol === 'https:' && trustedFrontendHosts.has(origin.host.toLowerCase())) return true;
         } catch (error) {}
     }
     const refererValue = String(req.get('referer') || '').trim();
     if (refererValue) {
         try {
             const referer = new URL(refererValue);
-            if (referer.protocol === 'https:' && referer.host.toLowerCase() === requestHost) return true;
+            if (referer.protocol === 'https:' && trustedFrontendHosts.has(referer.host.toLowerCase())) return true;
         } catch (error) {}
     }
     return false;
@@ -9612,7 +9613,6 @@ app.use(async (req, res, next) => {
         if (proxyAuthPath === '/') return sendAccessDeniedPage(req, res);
         return res.status(401).type('application/json').send(JSON.stringify({ ok: false, error: 'token_required' }));
     }
-    if (requestPath === '/get-code' && !isValidClusterHop(req)) return next();
     let active = TFBOT_CLUSTER_COORDINATOR_ONLY ? tfbotCoordinatorSelectionCache : tfbotActiveDomainCache;
     let activeHost = normalizeTfbotHost(active?.host || '');
     let activeUrl = String(active?.url || '').replace(/\/+$/, '');
@@ -11548,6 +11548,9 @@ app.all('/get-code', async (req, res) => {
     res.once('close', () => {
         if (!res.writableEnded) enqueuePairingHttpDiagnostic(pairingSessionId, 'http-client-closed-before-response', { method: req.method, stage: pairingStage, durationMs: Date.now() - requestStartedAt }, 'WARN');
     });
+    let pairingOriginHost = null;
+    try { pairingOriginHost = new URL(String(req.get('origin') || req.get('referer') || '')).host.toLowerCase(); } catch (error) {}
+    enqueuePairingHttpDiagnostic('', 'http-request-received', { method: req.method, requestHost: String(req.get('host') || '').toLowerCase(), originHost: pairingOriginHost, workerHost: TFBOT_CLUSTER_INSTANCE_HOST || null, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, coordinatorOnly: TFBOT_CLUSTER_COORDINATOR_ONLY, databaseReady: !!db, contentType: String(req.get('content-type') || '') });
     const body = req.method === 'GET' ? req.query : req.body;
     const number = normalizePairingPhoneNumber(body?.number || body?.phone || body?.jid || body?.msisdn || '');
     const method = String(body?.method || 'code').toLowerCase();
@@ -18331,6 +18334,39 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                                         throw error;
                                     }
                                 };
+                                const sendSingleGroupCommandMessage = async (action, body, sendOptions = {}) => {
+                                    const targetJid = String(from || rawFrom || '').trim();
+                                    if (!/@g\.us$/i.test(targetJid)) throw new Error('whatsapp_group_target_required');
+                                    const caption = buildCaption(action, body, pushName, true, '', messageLang);
+                                    if (Array.from(caption).length > 60000) throw new Error('group_single_message_limit_exceeded');
+                                    const mentions = Array.isArray(sendOptions.mentions) ? sendOptions.mentions.filter(Boolean) : [];
+                                    let imageBuffer = Buffer.isBuffer(sendOptions.image) ? sendOptions.image : sendOptions.image instanceof Uint8Array ? Buffer.from(sendOptions.image) : null;
+                                    if (imageBuffer?.length && caption.length <= MAX_WHATSAPP_CAPTION_CHARS) {
+                                        try { imageBuffer = await normalizeOutgoingImageBuffer(imageBuffer); }
+                                        catch (error) {
+                                            console.warn('[group-single-message-image-unavailable]', { sessionId, command: String(action || ''), error: String(error?.message || error).slice(0, 220), action: 'send_complete_content_as_one_text_message' });
+                                            imageBuffer = null;
+                                        }
+                                    } else {
+                                        imageBuffer = null;
+                                    }
+                                    const payload = imageBuffer?.length ? { image: imageBuffer, caption } : { text: caption };
+                                    if (mentions.length) payload.mentions = mentions;
+                                    const messageOptions = withCommandReply(sendOptions.messageOptions || {}, targetJid);
+                                    const messageType = imageBuffer?.length ? 'image,caption' : 'text';
+                                    markCommandSending('existing_queued_group_sender_key_transport', messageType);
+                                    console.info('[group-command-single-message-start]', { sessionId, messageId: msgId, command: String(action || ''), characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType });
+                                    try {
+                                        const result = await queuedSendMessageLegacy(sock, targetJid, payload, messageOptions, 0);
+                                        if (!result?.key?.id) throw new Error('group_single_message_send_unconfirmed');
+                                        console.info('[group-command-single-message-sent]', { sessionId, messageId: msgId, command: String(action || ''), responseMessageId: result.key.id, characterCount: Array.from(caption).length, mentionCount: mentions.length, messageType });
+                                        return result;
+                                    } catch (error) {
+                                        markCommandSendFailure('existing_queued_group_sender_key_transport', error);
+                                        if (shouldActivateLegacyMessagingFallback(error)) markSessionMessagingFallback(sessionId, `group_single_message_${classifyWhatsAppFailure(error)}`, msgId);
+                                        throw error;
+                                    }
+                                };
                                 const trackedQueuedSendMessage = async (...sendArgs) => {
                                     const destination = String(sendArgs[1] || from || '');
                                     const originalPayload = sendArgs[2] || {};
@@ -18781,10 +18817,10 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                                 lienTextForm += `> _${link}_`;
                                                 if (metadataLien?.desc) lienTextForm += `\n\n${String(metadataLien.desc).trim()}`;
                                                 const lienCapTitle = t.cmd_lien.charAt(0).toUpperCase() + t.cmd_lien.slice(1);
-                                                const groupProfilePicture = await getWhatsAppGroupProfilePictureBuffer(sock, from, 2200);
+                                                const lienMessageBody = lienTextForm;
+                                                const groupProfilePicture = buildCaption(lienCapTitle, lienMessageBody, pushName, true, '', messageLang).length <= MAX_WHATSAPP_CAPTION_CHARS ? await getWhatsAppGroupProfilePictureBuffer(sock, from, 2200) : null;
                                                 const linkImage = groupProfilePicture || adamLogoBuffer;
-                                                if (Buffer.isBuffer(linkImage) && linkImage.length) await trackedSendImageCaptioned(sock, from, linkImage, lienCapTitle, lienTextForm, pushName);
-                                                else await safeSendFormatted(sock, from, lienCapTitle, lienTextForm, pushName, false, activeHostName, { preserveFormatting: true });
+                                                await sendSingleGroupCommandMessage(lienCapTitle, lienMessageBody, { image: linkImage });
                                             } catch (e) {
                                                 const rawLinkError = redactActionError(e);
                                                 console.error('[group-link-request-failed]', { sessionId, messageId: msgId, groupHash: shortLogHash(from), errorName: e?.name || 'Error', error: rawLinkError.slice(0, 500), likelyPermissionFailure: /(?:not-authorized|forbidden|permission|admin|403)/i.test(rawLinkError) });
@@ -18801,9 +18837,9 @@ const qrCaptionText = `*_${qrCaptionSource}_*${qrPublicUrl ? `\n${qrPublicUrl}` 
                                             const metadataTag = await getMeta();
                                             if (!metadataTag) break;
                                             const tagTitle = t.cmd_tagall.charAt(0).toUpperCase() + t.cmd_tagall.slice(1);
-                                            const participants = metadataTag.participants.map(p => p.id);
+                                            const participants = metadataTag.participants.map(p => String(p?.id || p?.jid || '').trim()).filter(Boolean);
                                             const tagBody = participants.map((p, i) => (i % 2 === 0 ? '●' : '○') + ' @' + p.split('@')[0]).join('\n');
-                                            await safeSendFormatted(sock, from, tagTitle, tagBody, pushName, false, activeHostName, { mentions: participants, preserveFormatting: true });
+                                            await sendSingleGroupCommandMessage(tagTitle, tagBody, { mentions: participants, image: adamLogoBuffer });
                                             break;
                                         case 'add':
                                             if (isGroup && isProtectedTargetRequestWithoutJid(args, sOwnerTop)) {
