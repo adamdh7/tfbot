@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v236.3';
+const TFBOT_CLUSTER_CODE_REVISION = 'v236.4';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -75,6 +75,13 @@ const SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD = 2;
 const SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS = Math.max(15000, Math.min(600000, Number(process.env.SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS || 45000)));
 const SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS = new Set(['message_counter_error', 'bad_mac', 'signal_session_missing']);
 const SIGNAL_PEER_AUTO_HEAL_MAX_ALIASES = 2;
+const signalSessionAutoRecoveryStates = new Map();
+const signalSessionAutoRecoveryTimers = new Map();
+const SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD = 6;
+const SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS = 45000;
+const SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS = 15 * 60 * 1000;
+const SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_LIMIT_MS = 60 * 60 * 1000;
+const SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR = 2;
 
 function isSignalDecryptionFailure(args) {
     return /Failed to decrypt message|failed to decrypt message|Session error:.*Bad MAC|Bad MAC|SignalErrorBadMac|SignalErrorInvalidMessage|MessageCounterError|Key used already or never filled|SessionError:\s*No sessions|No matching sessions found for message|No session found to decrypt message|No sessions|Chain closed|Decrypted message with closed session|calculateMAC|Cannot read properties of null \(reading ['\"]constructor['\"]\)/i.test(getSignalLogText(args));
@@ -1758,6 +1765,39 @@ function upgradeBaileysRetryHeuristicIfPresent() {
 }
 
 
+function applyBaileysIdentityChangeNotificationPatch() {
+    const marker = '__tfbotIdentityChangeEventV2364';
+    const version = getTfbotInstalledPackageVersion('@whiskeysockets/baileys') || 'unknown';
+    const result = { applied: false, version, file: 'messages-recv.js', emitsIdentityChange: false, handlesOwnIdentity: false, reason: 'not_attempted' };
+    if (version !== '6.7.23') return { ...result, notApplicable: true, reason: 'patch_is_scoped_to_verified_baileys_6_7_23_source' };
+    try {
+        const entryPath = require.resolve('@whiskeysockets/baileys');
+        const entryDirectory = path.dirname(entryPath);
+        const roots = [...new Set([entryDirectory, path.dirname(entryDirectory), path.join(entryDirectory, 'lib'), path.join(entryDirectory, 'dist')])];
+        const candidates = [...new Set(roots.flatMap(directory => ['Socket', 'socket'].flatMap(folder => ['js', 'cjs', 'mjs'].map(extension => path.join(directory, folder, `messages-recv.${extension}`)))) )];
+        const filePath = candidates.find(candidate => fs.existsSync(candidate));
+        if (!filePath) return { ...result, reason: 'messages_recv_module_not_found' };
+        let source = fs.readFileSync(filePath, 'utf8');
+        if (source.includes(marker)) return { ...result, applied: true, alreadyApplied: true, file: path.basename(filePath), emitsIdentityChange: true, handlesOwnIdentity: true, reason: null };
+        const pattern = /if\s*\(identityNode\)\s*\{\s*logger\.info\(\{\s*jid:\s*from\s*\},\s*['"]identity changed['"]\s*\)\s*\/\/ not handling right now\s*\/\/ signal will override new identity anyway\s*\}\s*else\s*\{/;
+        const matches = [...source.matchAll(pattern)];
+        if (matches.length !== 1 || !source.includes('areJidsSameUser')) return { ...result, reason: `identity_change_anchor_count_${matches.length}` };
+        const replacement = `if (identityNode) {
+				logger.info({ jid: from }, 'identity changed')
+				const __tfbotOwnIdentityV2364 = authState.creds.me
+				const __tfbotIsOwnIdentityV2364 = !!(__tfbotOwnIdentityV2364?.id && areJidsSameUser(from, __tfbotOwnIdentityV2364.id)) || !!(__tfbotOwnIdentityV2364?.lid && areJidsSameUser(from, __tfbotOwnIdentityV2364.lid))
+				ev.emit('identity-change', { jid: from, me: __tfbotIsOwnIdentityV2364, offline: node.attrs.offline === '1' })
+				const ${marker} = true
+			} else {`;
+        source = source.replace(pattern, replacement);
+        if (!source.includes(marker) || !source.includes("ev.emit('identity-change'") || !source.includes('areJidsSameUser(from, __tfbotOwnIdentityV2364.id)')) return { ...result, reason: 'identity_change_patch_verification_failed' };
+        fs.writeFileSync(filePath, source, 'utf8');
+        return { ...result, applied: true, alreadyApplied: false, file: path.basename(filePath), emitsIdentityChange: true, handlesOwnIdentity: true, reason: null };
+    } catch (error) {
+        return { ...result, reason: String(error?.message || error).slice(0, 220) };
+    }
+}
+
 function applyBaileysFirstDecryptRetryKeyBundlePatch() {
     const marker = '__tfbotFirstDecryptRetryKeyBundleV2362';
     const version = getTfbotInstalledPackageVersion('@whiskeysockets/baileys') || 'unknown';
@@ -1790,6 +1830,7 @@ const baileysLidPnDecryptPatchStatus = applyBaileysLidPnDecryptRetryPatch();
 const baileysGroupLidPnDecryptPatchStatus = applyBaileysGroupLidPnDecryptRetryPatch();
 const baileysGroupRetrySkdmPatchStatus = applyBaileysGroupRetrySkdmPatch();
 const baileysFirstDecryptRetryKeyBundlePatchStatus = applyBaileysFirstDecryptRetryKeyBundlePatch();
+const baileysIdentityChangeNotificationPatchStatus = applyBaileysIdentityChangeNotificationPatch();
 const baileysRetryBaseKeyCollisionPatchStatus = applyBaileysRetryBaseKeyCollisionPatch();
 const baileysUsyncLidSessionStabilityPatchStatus = applyBaileysUsyncLidSessionStabilityPatch();
 const baileysLidAwareGroupOutboundAddressingPatchStatus = applyBaileysLidAwareGroupOutboundAddressingPatch();
@@ -1810,6 +1851,7 @@ console.info('[baileys-self-chat-placeholder-resend-patch]', baileysSelfChatPlac
 console.info('[baileys-placeholder-resend-response-metadata-patch]', baileysPlaceholderResendResponseMetadataPatchStatus);
 console.info('[baileys-group-retry-skdm-patch]', baileysGroupRetrySkdmPatchStatus);
 console.info('[baileys-first-decrypt-retry-key-bundle-patch]', baileysFirstDecryptRetryKeyBundlePatchStatus);
+console.info('[baileys-identity-change-notification-patch]', baileysIdentityChangeNotificationPatchStatus);
 console.info('[baileys-retry-base-key-collision-patch]', baileysRetryBaseKeyCollisionPatchStatus);
 console.info('[baileys-usync-lid-session-stability-patch]', baileysUsyncLidSessionStabilityPatchStatus);
 console.info('[baileys-lid-aware-group-outbound-addressing-patch]', baileysLidAwareGroupOutboundAddressingPatchStatus);
@@ -1847,7 +1889,7 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'private_and_group_participant_pairwise_sessions_only_group_cipher_sender_key_failures_never_delete_peer_sessions', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, identityChangeNotification: baileysIdentityChangeNotificationPatchStatus, signalSessionAutoRecovery: { enabled: true, threshold: SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD, windowMs: SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS, maxPerHour: SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR }, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'private_and_group_participant_pairwise_sessions_only_group_cipher_sender_key_failures_never_delete_peer_sessions', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
 enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
@@ -2076,6 +2118,87 @@ async function repairSignalPeerSessionAfterDecryptFailures(sessionId, details, f
     return { deleted: true, jids, signalAddresses, deletionMethod, validationResults, sessionRecreatedBeforeValidation: remaining > 0 };
 }
 
+async function restartSessionAfterSignalFailureBurst(sessionId, burst) {
+    const runtime = activeSessions.get(sessionId);
+    const socket = runtime?.sock || null;
+    if (!runtime || !socket || runtime.adminDeletionInProgress === true || runtime.retiringDuplicateAccount === true || runtime.reauthRequired === true || runtime.whatsappForbidden === true || workerDrainingSessionIds.has(sessionId) || sessionFenceClosureInFlight.has(sessionId) || !isAuthenticatedSocketOperational(runtime, socket) || !hasRegisteredWhatsAppIdentity(runtime.authState?.creds, socket.user || null) || sessionStartPromises.has(sessionId) || reconnectTimers.has(sessionId) || serverShuttingDown || TFBOT_CLUSTER_COORDINATOR_ONLY || TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping)) return;
+    await assertSessionRuntimeOwnership(sessionId);
+    if (activeSessions.get(sessionId) !== runtime || runtime.sock !== socket) throw new Error('signal_auto_recovery_socket_changed');
+    const ownerCollection = db.collection('session_owners');
+    const ownerFilter = { sessionId };
+    if (TFBOT_CLUSTER_ENABLED) ownerFilter.ownerInstanceId = TFBOT_CLUSTER_INSTANCE_ID;
+    const owner = await ownerCollection.findOne(ownerFilter, { projection: { signalAutoRecoveryWindowAt: 1, signalAutoRecoveryAttempts: 1, signalAutoRecoveryCooldownUntil: 1, ownerInstanceId: 1, reauthRequired: 1, credentialsRevoked: 1, whatsappForbidden: 1 } });
+    if (!owner || owner.reauthRequired === true || owner.credentialsRevoked === true || owner.whatsappForbidden === true) throw new Error('signal_auto_recovery_owner_not_eligible');
+    const now = Date.now();
+    const windowAt = owner.signalAutoRecoveryWindowAt ? new Date(owner.signalAutoRecoveryWindowAt).getTime() : 0;
+    const previousAttempts = Number.isFinite(windowAt) && now - windowAt < SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_LIMIT_MS ? Number(owner.signalAutoRecoveryAttempts || 0) : 0;
+    const nextAttempts = previousAttempts + 1;
+    const cooldownMs = nextAttempts > SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR ? SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_LIMIT_MS : SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS;
+    const cooldownUntil = new Date(now + cooldownMs);
+    const currentCooldown = owner.signalAutoRecoveryCooldownUntil ? new Date(owner.signalAutoRecoveryCooldownUntil).getTime() : 0;
+    if (currentCooldown > now) {
+        console.info('[signal-session-auto-recovery-suppressed]', { sessionId, cooldownRemainingMs: currentCooldown - now, attemptsInWindow: previousAttempts, action: 'keep_session_and_avoid_reconnect_loop' });
+        return;
+    }
+    if (nextAttempts > SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR) {
+        await ownerCollection.updateOne(ownerFilter, { $set: { signalAutoRecoveryWindowAt: new Date(windowAt || now), signalAutoRecoveryAttempts: previousAttempts, signalAutoRecoveryCooldownUntil: cooldownUntil, signalAutoRecoveryLastReason: 'hourly_limit_reached', updatedAt: new Date(now) } });
+        console.warn('[signal-session-auto-recovery-hourly-limit]', { sessionId, attemptsInWindow: previousAttempts, cooldownMs, action: 'preserve_socket_state_without_restarting_again' });
+        return;
+    }
+    await promiseWithTimeout(runtime.authState?.waitForSignalTransactions?.(20000, 600) || Promise.resolve(true), 21000, 'signal_auto_recovery_transaction_quiescence');
+    if (!await waitForCredentialPersistence(sessionId, 20000)) throw new Error('signal_auto_recovery_credential_queue_not_quiescent');
+    await runtime.persistCredentials();
+    await waitForCredentialPersistence(sessionId, 20000);
+    await flushAuthWritesForSession(sessionId, 20000);
+    await promiseWithTimeout(runtime.authState?.waitForSignalTransactions?.(15000, 500) || Promise.resolve(true), 16000, 'signal_auto_recovery_final_transaction_quiescence');
+    await assertSessionRuntimeOwnership(sessionId);
+    if (activeSessions.get(sessionId) !== runtime || runtime.sock !== socket || !isAuthenticatedSocketOperational(runtime, socket)) throw new Error('signal_auto_recovery_socket_changed_before_restart');
+    const cooldownFilter = { ...ownerFilter, $or: [{ signalAutoRecoveryCooldownUntil: { $exists: false } }, { signalAutoRecoveryCooldownUntil: { $lte: new Date(now) } }] };
+    const reservation = await ownerCollection.updateOne(cooldownFilter, { $set: { signalAutoRecoveryWindowAt: previousAttempts ? new Date(windowAt) : new Date(now), signalAutoRecoveryAttempts: nextAttempts, signalAutoRecoveryCooldownUntil: cooldownUntil, signalAutoRecoveryLastAt: new Date(now), signalAutoRecoveryLastReason: 'repeated_signal_decryption_failures', updatedAt: new Date(now) } });
+    if (reservation.matchedCount !== 1) throw new Error('signal_auto_recovery_cooldown_reservation_lost');
+    const previousRuntimeState = { lastWhatsAppEvent: runtime.lastWhatsAppEvent, lastWhatsAppEventAt: runtime.lastWhatsAppEventAt, lastDisconnectCode: runtime.lastDisconnectCode, lastDisconnectReason: runtime.lastDisconnectReason, status: runtime.status, active: runtime.active };
+    runtime.lastWhatsAppEvent = 'close';
+    runtime.lastWhatsAppEventAt = now;
+    runtime.lastDisconnectCode = 408;
+    runtime.lastDisconnectReason = 'Automatic socket recovery after repeated Signal message decryption failures';
+    runtime.status = 'reconnexion';
+    runtime.active = false;
+    console.warn('[signal-session-auto-recovery-start]', { sessionId, failureCount: burst?.count || 0, uniqueMessageCount: burst?.messageCount || 0, groupCipherFailures: burst?.groupCount || 0, privateFailures: burst?.privateCount || 0, attemptInHour: nextAttempts, cooldownMs, credentialsPreserved: true, signalKeysPreserved: true, logout: false, pairingCodeRequired: false, action: 'flush_auth_store_close_only_this_sessions_socket_and_reconnect_with_same_credentials' });
+    const closed = await closeSessionSocketWithoutAuthFlush(sessionId, 'signal_decryption_burst_auto_recovery', { status: 'reconnexion', scheduleRetry: false, preserveAccountRuntimeLock: true });
+    if (!closed) {
+        Object.assign(runtime, previousRuntimeState);
+        throw new Error('signal_auto_recovery_socket_close_not_confirmed');
+    }
+    await ownerCollection.updateOne(ownerFilter, { $set: { lastWhatsAppEvent: 'close', lastWhatsAppEventAt: new Date(now), lastDisconnectCode: 408, lastDisconnectReason: 'Automatic socket recovery after repeated Signal message decryption failures', connectionStatus: 'reconnexion', socketAuthenticated: false, socketReady: false, statusUpdatedAt: new Date(now), updatedAt: new Date(now) } });
+    scheduleSessionReconnect(sessionId, false, runtime.format || 'pair', { delayMs: 700, preserveAttempt: true });
+}
+
+function scheduleSignalSessionAutoRecovery(sessionId, details, kind, now) {
+    if (!['signal_session_missing', 'message_counter_error', 'bad_mac'].includes(kind) || !sessionId || serverShuttingDown) return;
+    const runtime = activeSessions.get(sessionId);
+    if (!runtime || !isAuthenticatedSocketOperational(runtime, runtime.sock) || runtime.adminDeletionInProgress === true || runtime.reauthRequired === true || runtime.whatsappForbidden === true || workerDrainingSessionIds.has(sessionId) || sessionFenceClosureInFlight.has(sessionId) || TFBOT_CLUSTER_COORDINATOR_ONLY || TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping)) return;
+    let state = signalSessionAutoRecoveryStates.get(sessionId);
+    if (!state || now - state.startedAt > SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS) state = { startedAt: now, count: 0, messageIds: new Set(), groupCount: 0, privateCount: 0 };
+    state.count++;
+    if (details?.messageId) state.messageIds.add(String(details.messageId));
+    if (details?.groupCipherFailure === true) state.groupCount++;
+    else state.privateCount++;
+    state.lastAt = now;
+    signalSessionAutoRecoveryStates.set(sessionId, state);
+    while (signalSessionAutoRecoveryStates.size > 2000) signalSessionAutoRecoveryStates.delete(signalSessionAutoRecoveryStates.keys().next().value);
+    if (state.count < SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD || state.messageIds.size > 0 && state.messageIds.size < 3 || signalSessionAutoRecoveryTimers.has(sessionId)) return;
+    const snapshot = { count: state.count, messageCount: state.messageIds.size, groupCount: state.groupCount, privateCount: state.privateCount };
+    const timer = setTimeout(() => {
+        signalSessionAutoRecoveryTimers.delete(sessionId);
+        const latest = activeSessions.get(sessionId);
+        if (!latest || latest !== runtime || !isAuthenticatedSocketOperational(latest, latest.sock)) return;
+        restartSessionAfterSignalFailureBurst(sessionId, snapshot).catch(error => console.error('[signal-session-auto-recovery-failed]', { sessionId, ...snapshot, errorName: error?.name || 'Error', error: String(error?.message || error).slice(0, 320), credentialsPreserved: true, logout: false, action: 'retain_socket_and_auth_state_retry_only_after_a_new_failure_burst' }));
+    }, 1200);
+    if (typeof timer.unref === 'function') timer.unref();
+    signalSessionAutoRecoveryTimers.set(sessionId, timer);
+    console.warn('[signal-session-auto-recovery-scheduled]', { sessionId, ...snapshot, threshold: SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD, windowMs: SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS, delayMs: 1200, action: 'prepare_same_auth_reconnect_after_repeated_undecryptable_inbound_messages' });
+}
+
 function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     if (!sessionId || !parsed || typeof parsed !== 'object' || serverShuttingDown) return;
     const details = getSignalRecoveryPeerDetails(parsed);
@@ -2129,6 +2252,7 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     }
     signalRecoveryCounters.set(peerKey, previous);
     while (signalRecoveryCounters.size > 2000) signalRecoveryCounters.delete(signalRecoveryCounters.keys().next().value);
+    scheduleSignalSessionAutoRecovery(sessionId, details, kind, now);
     const repairThresholdReached = repairEligible && previous.repairAttempts >= SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD;
     const repairKey = repairEligible ? `${sessionId}:${shortLogHash(peerIdentity || details.peerJid)}` : '';
     const cooldownUntil = repairKey ? Number(signalPrivatePeerRepairCooldowns.get(repairKey) || 0) : 0;
@@ -2260,7 +2384,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v236.3-verified-worker-handoff';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v236.4-auto-signal-session-recovery';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = String(process.env.TFBOT_REQUEST_TOKEN || 'Bot (tfbot)').trim();
@@ -12537,7 +12661,7 @@ app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
 app.get('/Adam_DH7', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'Bot (tfbot)' }));
-app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Baileys-USync-LID-Session-Stability', baileysUsyncLidSessionStabilityPatchStatus.applied ? 'applied' : baileysUsyncLidSessionStabilityPatchStatus.notApplicable ? 'not-applicable' : 'not-applied').set('X-TFBOT-Baileys-First-Decrypt-Retry-Key-Bundle', baileysFirstDecryptRetryKeyBundlePatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Signal-Group-Autoheal', 'pairwise-session-preserved').set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_ON_SEND ? (GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown') : 'disabled').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, build: RUNTIME_FIX_BUILD, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, inboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, groupDecryptPeerSessionAutoHeal: 'enabled_for_group_participant_pairwise_failures_disabled_for_group_cipher_failures', sessionReadiness: 'open-event-and-authenticated-identity' }));
+app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Baileys-USync-LID-Session-Stability', baileysUsyncLidSessionStabilityPatchStatus.applied ? 'applied' : baileysUsyncLidSessionStabilityPatchStatus.notApplicable ? 'not-applicable' : 'not-applied').set('X-TFBOT-Baileys-First-Decrypt-Retry-Key-Bundle', baileysFirstDecryptRetryKeyBundlePatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Signal-Group-Autoheal', 'pairwise-session-preserved').set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_ON_SEND ? (GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown') : 'disabled').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, build: RUNTIME_FIX_BUILD, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, inboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, identityChangeNotification: baileysIdentityChangeNotificationPatchStatus, signalSessionAutoRecovery: { enabled: true, threshold: SIGNAL_SESSION_AUTO_RECOVERY_THRESHOLD, windowMs: SIGNAL_SESSION_AUTO_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_SESSION_AUTO_RECOVERY_COOLDOWN_MS, maxPerHour: SIGNAL_SESSION_AUTO_RECOVERY_MAX_PER_HOUR, reconnect: 'same_auth_and_signal_store_without_logout_or_pairing' }, groupDecryptPeerSessionAutoHeal: 'enabled_for_group_participant_pairwise_failures_disabled_for_group_cipher_failures', sessionReadiness: 'open-event-and-authenticated-identity' }));
 
 
 const handleTFSlugRequest = async (req, res) => {
