@@ -8,7 +8,7 @@ const WHATSAPP_PRESENCE_UPDATE_TIMEOUT_MS = Math.max(1500, Math.min(6000, Number
 const TFBOT_CODE_VERSION = 'Bot (tfbot)';
 const TFBOT_CLUSTER_PROTOCOL_VERSION = 'tfbot';
 const TFBOT_LOG_TIME_ZONE = 'America/Port-au-Prince';
-const TFBOT_CLUSTER_CODE_REVISION = 'v235.10';
+const TFBOT_CLUSTER_CODE_REVISION = 'v236';
 let tfbotBaileysSocketVersionCache = null;
 const TFBOT_CODE_RELEASE_ID = `${TFBOT_CODE_VERSION}:${TFBOT_CLUSTER_PROTOCOL_VERSION}:${(String(process.env.TFBOT_CLUSTER_RELEASE_ID || '').trim() || 'Bot (tfbot)')}:${String(process.env.RENDER_GIT_COMMIT || '').trim() || 'tfbot'}:${TFBOT_CLUSTER_CODE_REVISION}`.slice(0, 240);
 function formatTfbotHaitiTimestamp(value = Date.now()) {
@@ -1554,7 +1554,8 @@ ${appliedMarker}
 }
 
 function applyBaileysUsyncLidSessionStabilityPatch() {
-    const marker = '__tfbotUsyncLidSessionStabilityV23510';
+    const marker = '__tfbotUsyncLidSessionStabilityV236';
+    const previousMarker = '__tfbotUsyncLidSessionStabilityV23510';
     try {
         const entryPath = require.resolve('@whiskeysockets/baileys');
         const entryDirectory = path.dirname(entryPath);
@@ -1563,55 +1564,48 @@ function applyBaileysUsyncLidSessionStabilityPatch() {
         const filePath = candidates.find(candidate => fs.existsSync(candidate));
         if (!filePath) return { applied: false, reason: 'messages_send_module_not_found', issue: 'Baileys#2901' };
         let source = fs.readFileSync(filePath, 'utf8');
-        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), issue: 'Baileys#2901', refreshesOnlyNewOrChangedLidMappings: true, knownLidsUseValidatedSessions: true, mappingWritesSerializedPerSession: true };
+        if (source.includes(marker)) return { applied: true, alreadyApplied: true, file: path.basename(filePath), issue: 'Baileys#2901', knownAndNewLidsUseValidatedSessions: true, forcedSessionRecreationDisabledForUsync: true };
+        const replacement = `const ${marker} = true;
+            const __tfbotUsyncLidPairsV236 = lidResults.map(a => {
+                const __tfbotLeftV236 = String(a?.lid || '').trim();
+                const __tfbotRightV236 = String(a?.id || '').trim();
+                return /@(?:hosted\\.)?lid$/i.test(__tfbotLeftV236)
+                    ? { lid: __tfbotLeftV236, pn: __tfbotRightV236 }
+                    : { lid: __tfbotRightV236, pn: __tfbotLeftV236 };
+            }).filter(a => /^\\d{6,20}(?::\\d{1,4})?@s\\.whatsapp\\.net$/i.test(a.pn) && /^\\d{6,20}@(?:hosted\\.)?lid$/i.test(a.lid));
+            await signalRepository.lidMapping.storeLIDPNMappings(__tfbotUsyncLidPairsV236);
+            const __tfbotUsyncLidsV236 = [...new Set(__tfbotUsyncLidPairsV236.map(a => a.lid))];
+            if (__tfbotUsyncLidsV236.length) {
+                try {
+                    await assertSessions(__tfbotUsyncLidsV236);
+                } catch (__tfbotUsyncSessionErrorV236) {
+                    logger.warn({ errorName: __tfbotUsyncSessionErrorV236?.name || 'Error', count: __tfbotUsyncLidsV236.length }, 'failed to validate sessions for USync LIDs');
+                }
+            }
+            logger.debug({ mappingCount: __tfbotUsyncLidPairsV236.length, validatedLidCount: __tfbotUsyncLidsV236.length, forceRecreation: false }, 'USync LID mappings and Signal sessions reconciled without forced recreation');`;
+        if (source.includes(`const ${previousMarker} = true;`)) {
+            const previousStart = source.indexOf(`const ${previousMarker} = true;`);
+            const debugStart = source.indexOf('logger.debug({ mappingCount: __tfbotUsyncLidPairsV23510.length', previousStart);
+            const previousEnd = debugStart >= 0 ? source.indexOf(';', debugStart) : -1;
+            if (previousEnd < 0) return { applied: false, reason: 'previous_usync_patch_end_not_found', file: path.basename(filePath), issue: 'Baileys#2901' };
+            source = source.slice(0, previousStart) + replacement + source.slice(previousEnd + 1);
+            if (!source.includes(marker) || source.includes(previousMarker) || source.includes('assertSessions(__tfbotUsyncLidsV236, true)')) return { applied: false, reason: 'usync_patch_upgrade_verification_failed', file: path.basename(filePath), issue: 'Baileys#2901' };
+            fs.writeFileSync(filePath, source, 'utf8');
+            return { applied: true, alreadyApplied: false, upgradedPreviousPatch: true, file: path.basename(filePath), issue: 'Baileys#2901', knownAndNewLidsUseValidatedSessions: true, forcedSessionRecreationDisabledForUsync: true };
+        }
         const lidAnchor = /const\s+lidResults\s*=\s*result\.list\.filter\(a\s*=>\s*!!a\.lid\)/g;
         const lidMatches = [...source.matchAll(lidAnchor)];
         if (lidMatches.length !== 1) return { applied: false, reason: `usync_lid_results_anchor_count_${lidMatches.length}`, file: path.basename(filePath), issue: 'Baileys#2901' };
         const storePattern = /await\s+signalRepository\.lidMapping\.storeLIDPNMappings\(\s*lidResults\.map\(\s*a\s*=>\s*\(\s*\{\s*lid\s*:\s*a\.lid(?:\s+as\s+string)?\s*,\s*pn\s*:\s*a\.id\s*\}\s*\)\s*\)\s*\)\s*;?/g;
         const storeMatches = [...source.matchAll(storePattern)];
         if (storeMatches.length !== 1) return { applied: false, reason: `usync_lid_mapping_store_anchor_count_${storeMatches.length}`, file: path.basename(filePath), issue: 'Baileys#2901' };
-        const forcePattern = /try\s*\{\s*const\s+lids\s*=\s*lidResults\.map\(\s*a\s*=>\s*a\.lid(?:\s+as\s+string)?\s*\)\s*;?\s*if\s*\(\s*lids\.length\s*\)\s*\{\s*await\s+assertSessions\(\s*lids\s*,\s*true\s*\)\s*;?\s*\}\s*\}\s*catch\s*\(\s*e\s*\)\s*\{\s*logger\.warn\(\s*\{\s*e\s*,\s*count\s*:\s*lidResults\.length\s*\}\s*,\s*['"]failed to assert sessions for newly mapped LIDs['"]\s*\)\s*;?\s*\}/gs;
+        const forcePattern = /try\s*\{\s*const\s+lids\s*=\s*lidResults\.map\(\s*a\s*=>\s*a\.lid(?:\s+as\s+string)?\s*\)\s*;?\s*if\s*\(\s*lids\.length\s*\)\s*\{\s*await\s+assertSessions\(\s*lids\s*,\s*true\s*\)\s*;?\s*\}\s*\}\s*catch\s*\(\s*e\s*\)\s*\{\s*logger\.warn\(\s*\{\s*e\s*,\s*count\s*:\s*lidResults\.length\s*\}\s*,\s*['\"]failed to assert sessions for newly mapped LIDs['\"]\s*\)\s*;?\s*\}/gs;
         const forceMatches = [...source.matchAll(forcePattern)];
         if (forceMatches.length !== 1) return { applied: false, reason: `usync_force_refresh_anchor_count_${forceMatches.length}`, file: path.basename(filePath), issue: 'Baileys#2901' };
-        const replacement = `const ${marker} = true;
-            const __tfbotUsyncLidPairsV23510 = lidResults.map(a => {
-                const __tfbotLeftV23510 = String(a?.lid || '').trim();
-                const __tfbotRightV23510 = String(a?.id || '').trim();
-                return /@(?:hosted\\.)?lid$/i.test(__tfbotLeftV23510)
-                    ? { lid: __tfbotLeftV23510, pn: __tfbotRightV23510 }
-                    : { lid: __tfbotRightV23510, pn: __tfbotLeftV23510 };
-            }).filter(a => /^\\d{6,20}(?::\\d{1,4})?@s\\.whatsapp\\.net$/i.test(a.pn) && /^\\d{6,20}@(?:hosted\\.)?lid$/i.test(a.lid));
-            const __tfbotAllLidsV23510 = [...new Set(__tfbotUsyncLidPairsV23510.map(a => a.lid))];
-            const __tfbotNewMappingRowsV23510 = await signalRepository.lidMapping.storeLIDPNMappings(__tfbotUsyncLidPairsV23510);
-            const __tfbotNewLidSetV23510 = new Set((Array.isArray(__tfbotNewMappingRowsV23510) ? __tfbotNewMappingRowsV23510 : []).map(a => String(a?.lid || '').trim()).filter(a => /^\\d{6,20}@(?:hosted\\.)?lid$/i.test(a)));
-            const __tfbotNewLidsV23510 = __tfbotAllLidsV23510.filter(lid => __tfbotNewLidSetV23510.has(lid));
-            const __tfbotKnownLidsV23510 = __tfbotAllLidsV23510.filter(lid => !__tfbotNewLidSetV23510.has(lid));
-            if (__tfbotNewLidsV23510.length) {
-                try {
-                    await assertSessions(__tfbotNewLidsV23510, true);
-                } catch (__tfbotNewLidSessionErrorV23510) {
-                    logger.warn({ errorName: __tfbotNewLidSessionErrorV23510?.name || 'Error', count: __tfbotNewLidsV23510.length }, 'failed to force-refresh sessions for newly mapped LIDs');
-                }
-            }
-            if (__tfbotKnownLidsV23510.length) {
-                try {
-                    await assertSessions(__tfbotKnownLidsV23510);
-                } catch (__tfbotKnownLidSessionErrorV23510) {
-                    logger.warn({ errorName: __tfbotKnownLidSessionErrorV23510?.name || 'Error', count: __tfbotKnownLidsV23510.length }, 'failed to validate sessions for known LIDs');
-                }
-            }
-            logger.debug({ mappingCount: __tfbotUsyncLidPairsV23510.length, newLidCount: __tfbotNewLidsV23510.length, knownLidCount: __tfbotKnownLidsV23510.length }, 'USync LID mappings and Signal sessions reconciled');`;
-        let patchedSource = source.replace(storePattern, replacement);
-        patchedSource = patchedSource.replace(forcePattern, '');
-        const verified = patchedSource.includes(marker)
-            && patchedSource.includes('storeLIDPNMappings(__tfbotUsyncLidPairsV23510)')
-            && patchedSource.includes('assertSessions(__tfbotNewLidsV23510, true)')
-            && patchedSource.includes('assertSessions(__tfbotKnownLidsV23510)')
-            && !forcePattern.test(patchedSource);
-        forcePattern.lastIndex = 0;
-        if (!verified) return { applied: false, reason: 'usync_lid_session_stability_verification_failed', file: path.basename(filePath), issue: 'Baileys#2901' };
-        fs.writeFileSync(filePath, patchedSource, 'utf8');
-        return { applied: true, alreadyApplied: false, file: path.basename(filePath), issue: 'Baileys#2901', refreshesOnlyNewOrChangedLidMappings: true, knownLidsUseValidatedSessions: true, mappingWritesSerializedPerSession: true, preservesSeparateIdentityChangeRefreshPath: true };
+        source = source.replace(storePattern, replacement).replace(forcePattern, '');
+        if (!source.includes(marker) || !source.includes('assertSessions(__tfbotUsyncLidsV236)') || source.includes('assertSessions(__tfbotUsyncLidsV236, true)')) return { applied: false, reason: 'usync_lid_session_stability_verification_failed', file: path.basename(filePath), issue: 'Baileys#2901' };
+        fs.writeFileSync(filePath, source, 'utf8');
+        return { applied: true, alreadyApplied: false, file: path.basename(filePath), issue: 'Baileys#2901', knownAndNewLidsUseValidatedSessions: true, forcedSessionRecreationDisabledForUsync: true };
     } catch (error) {
         return { applied: false, reason: String(error?.message || error).slice(0, 220), issue: 'Baileys#2901' };
     }
@@ -1810,10 +1804,51 @@ function upgradeBaileysRetryHeuristicIfPresent() {
     }
 }
 
+
+function applyBaileysFirstDecryptRetryKeyBundlePatch() {
+    const marker = '__tfbotAllFirstDecryptRetryKeyBundleV236';
+    const result = { applied: false, version: getTfbotInstalledPackageVersion('@whiskeysockets/baileys') || 'unknown', issue: 'Baileys#2901/#2884', firstGroupSkmsgRetryIncludesKeys: false, firstDecryptRetryIncludesKeys: false, retryPeerUsesParticipant: false, reason: 'not_attempted' };
+    try {
+        const entryPath = require.resolve('@whiskeysockets/baileys');
+        const entryDirectory = path.dirname(entryPath);
+        const roots = [...new Set([entryDirectory, path.dirname(entryDirectory), path.join(entryDirectory, 'lib'), path.join(entryDirectory, 'dist')])];
+        const candidates = [...new Set(roots.flatMap(directory => ['Socket', 'socket'].flatMap(folder => ['js', 'cjs', 'mjs'].map(extension => path.join(directory, folder, `messages-recv.${extension}`)))) )];
+        const filePath = candidates.find(candidate => fs.existsSync(candidate));
+        if (!filePath) return { ...result, reason: 'messages_recv_module_not_found' };
+        let source = fs.readFileSync(filePath, 'utf8');
+        if (source.includes(marker)) return { ...result, applied: true, alreadyApplied: true, file: path.basename(filePath), firstGroupSkmsgRetryIncludesKeys: true, firstDecryptRetryIncludesKeys: true, retryPeerUsesParticipant: true, reason: null };
+        const functionMatch = /(?:const|let|var)\s+sendRetryRequest\s*=\s*async\s*\(/.exec(source) || /async\s+function\s+sendRetryRequest\s*\(/.exec(source);
+        if (!functionMatch) return { ...result, reason: 'send_retry_request_not_found', file: path.basename(filePath) };
+        const arrowIndex = source.indexOf('=>', functionMatch.index);
+        const openBrace = source.indexOf('{', arrowIndex >= 0 ? arrowIndex + 2 : functionMatch.index + functionMatch[0].length);
+        if (openBrace < 0) return { ...result, reason: 'send_retry_request_open_brace_not_found', file: path.basename(filePath) };
+        const closeBrace = findTfbotMatchingBraceEnd(source, openBrace);
+        if (closeBrace < 0) return { ...result, reason: 'send_retry_request_block_unbalanced', file: path.basename(filePath) };
+        let block = source.slice(functionMatch.index, closeBrace + 1);
+        const fromJidPattern = /const\s+fromJid\s*=\s*node\.attrs\.from!?/;
+        const fromJidMatch = fromJidPattern.exec(block);
+        if (!fromJidMatch) return { ...result, reason: 'retry_peer_address_anchor_not_found', file: path.basename(filePath) };
+        block = block.slice(0, fromJidMatch.index) + 'const fromJid = node.attrs.participant || node.attrs.from' + block.slice(fromJidMatch.index + fromJidMatch[0].length);
+        block = block.slice(0, block.indexOf('{') + 1) + `\n    const ${marker} = true;` + block.slice(block.indexOf('{') + 1);
+        source = source.slice(0, functionMatch.index) + block + source.slice(closeBrace + 1);
+        const callPattern = /sendRetryRequest\(\s*node\s*,\s*!encNode\s*\)/g;
+        const callMatches = [...source.matchAll(callPattern)];
+        if (callMatches.length !== 1) return { ...result, reason: `retry_request_call_anchor_count_${callMatches.length}`, file: path.basename(filePath) };
+        const callReplacement = "sendRetryRequest(node, true)";
+        source = source.slice(0, callMatches[0].index) + callReplacement + source.slice(callMatches[0].index + callMatches[0][0].length);
+        if (!source.includes(marker) || !source.includes('const fromJid = node.attrs.participant || node.attrs.from') || !source.includes('sendRetryRequest(node, true)')) return { ...result, reason: 'first_decrypt_retry_key_bundle_verification_failed', file: path.basename(filePath) };
+        fs.writeFileSync(filePath, source, 'utf8');
+        return { ...result, applied: true, alreadyApplied: false, file: path.basename(filePath), firstGroupSkmsgRetryIncludesKeys: true, firstDecryptRetryIncludesKeys: true, retryPeerUsesParticipant: true, keepsReceiptRecipientAsOriginalNodeFrom: true, reason: null };
+    } catch (error) {
+        return { ...result, reason: String(error?.message || error).slice(0, 220) };
+    }
+}
+
 const baileysRetryHeuristicUpgradeStatus = upgradeBaileysRetryHeuristicIfPresent();
 const baileysLidPnDecryptPatchStatus = applyBaileysLidPnDecryptRetryPatch();
 const baileysGroupLidPnDecryptPatchStatus = applyBaileysGroupLidPnDecryptRetryPatch();
 const baileysGroupRetrySkdmPatchStatus = applyBaileysGroupRetrySkdmPatch();
+const baileysFirstDecryptRetryKeyBundlePatchStatus = applyBaileysFirstDecryptRetryKeyBundlePatch();
 const baileysRetryBaseKeyCollisionPatchStatus = applyBaileysRetryBaseKeyCollisionPatch();
 const baileysUsyncLidSessionStabilityPatchStatus = applyBaileysUsyncLidSessionStabilityPatch();
 const baileysLidAwareGroupOutboundAddressingPatchStatus = applyBaileysLidAwareGroupOutboundAddressingPatch();
@@ -1833,6 +1868,7 @@ console.info('[baileys-group-lid-pn-decrypt-retry-patch]', baileysGroupLidPnDecr
 console.info('[baileys-self-chat-placeholder-resend-patch]', baileysSelfChatPlaceholderResendPatchStatus);
 console.info('[baileys-placeholder-resend-response-metadata-patch]', baileysPlaceholderResendResponseMetadataPatchStatus);
 console.info('[baileys-group-retry-skdm-patch]', baileysGroupRetrySkdmPatchStatus);
+console.info('[baileys-first-decrypt-retry-key-bundle-patch]', baileysFirstDecryptRetryKeyBundlePatchStatus);
 console.info('[baileys-retry-base-key-collision-patch]', baileysRetryBaseKeyCollisionPatchStatus);
 console.info('[baileys-usync-lid-session-stability-patch]', baileysUsyncLidSessionStabilityPatchStatus);
 console.info('[baileys-lid-aware-group-outbound-addressing-patch]', baileysLidAwareGroupOutboundAddressingPatchStatus);
@@ -1870,8 +1906,8 @@ function getTfbotInstalledPackageVersion(packageName) {
     return null;
 }
 const TFBOT_BAILEYS_VERSION = getTfbotInstalledPackageVersion('@whiskeysockets/baileys');
-enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'one_peer_signal_session_records_and_pn_lid_aliases_only', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
-enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
+enqueueTfbotDiagnosticRecord({ name: 'Bot (tfbot)', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'tfbot-release-boot', content: tfbotDiagnosticSerialize({ codeVersion: TFBOT_CODE_VERSION, releaseId: TFBOT_CODE_RELEASE_ID, revision: TFBOT_CLUSTER_CODE_REVISION, timeZone: TFBOT_LOG_TIME_ZONE, baileysVersion: TFBOT_BAILEYS_VERSION, signalPeerAutoHeal: { enabled: true, threshold: SIGNAL_PRIVATE_PEER_REPAIR_THRESHOLD, windowMs: SIGNAL_RECOVERY_WINDOW_MS, cooldownMs: SIGNAL_PRIVATE_PEER_REPAIR_COOLDOWN_MS, failureKinds: [...SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS], scope: 'private_pairwise_signal_sessions_only_group_sender_key_failures_never_delete_peer_sessions', deleteMethod: 'signalRepository.deleteSession_or_authState.keys.set_session_category_fallback', baileysAuthCredentialsDeleted: false, accountLogout: false, groupSenderKeysDeleted: false, allPeersDeleted: false }, baileysUsyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, diagnosticLogStorage: 'bounded_file_and_memory_17mb_7h', persistedLocalDisk: tfbotDiagnosticDiskAvailable, logTimeZone: TFBOT_LOG_TIME_ZONE, activeWorkerRouting: 'retain_current_healthy_worker_until_repeated_health_failure', appendCommandPolicy: 'authenticated_from_me_explicit_command_with_trusted_timestamp_within_70_seconds_not_before_current_socket_and_not_known_outgoing_echo' }) });
+enqueueTfbotDiagnosticRecord({ name: 'TFBot', sessionId: null, date: new Date().toISOString(), level: 'INFO', event: 'baileys-retry-patch-status', content: tfbotDiagnosticSerialize({ revision: TFBOT_CLUSTER_CODE_REVISION, baileysVersion: TFBOT_BAILEYS_VERSION, perChatInboundProcessing: baileysPerChatInboundProcessingPatchStatus, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, outgoingRetryPreflight: baileysOutgoingRetryPreflightPatchStatus, retryResendDoubleEncryption: baileysRetryResendDoubleEncryptionPatchStatus, groupRetrySkdm: baileysGroupRetrySkdmPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, retryBaseKeyCollision: baileysRetryBaseKeyCollisionPatchStatus, groupLidOutboundAddressing: baileysLidAwareGroupOutboundAddressingPatchStatus, messageRetryManagerById: baileysMessageRetryManagerDeviceJidPatchStatus, selfChatPlaceholderResend: baileysSelfChatPlaceholderResendPatchStatus, ownLidRetryAddressing: baileysOwnLidRetryAddressingPatchStatus, signalTransactions: baileysSignalTransactionPatchStatus, lidPnDecrypt: baileysLidPnDecryptPatchStatus, groupLidPnDecrypt: baileysGroupLidPnDecryptPatchStatus, companionRefresh: baileysCompanionRegRefreshPatchStatus, pairingCodeProtocol: baileysPairingCodeProtocolPatchStatus }) });
 const { MongoClient } = require('mongodb');
 const { Readable, Writable } = require('stream');
 const { pipeline } = require('stream/promises');
@@ -1997,6 +2033,7 @@ async function resolveSignalPeerSessionAliases(sessionId, sock, details, selfPee
 }
 
 async function repairSignalPeerSessionAfterDecryptFailures(sessionId, details, failureKind, attempts, selfPeer, peerIdentity) {
+    if (details?.isGroup === true) throw new Error('group_sender_key_failure_must_not_delete_pairwise_signal_sessions');
     const runtime = activeSessions.get(sessionId);
     const sock = runtime?.sock;
     if (!runtime || !sock || isSocketDefinitelyClosed(sock)) throw new Error('signal_peer_auto_heal_socket_unavailable');
@@ -2138,7 +2175,7 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
     }
     previous.count++;
     previous.lastKind = kind;
-    const repairEligible = SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
+    const repairEligible = !details.isGroup && SIGNAL_PEER_AUTO_HEAL_FAILURE_KINDS.has(kind) && !!details.peerJid && /@(?:s\.whatsapp\.net|hosted\.lid|lid)$/i.test(details.peerJid);
     if (repairEligible) {
         if (now - Number(previous.repairWindowAt || 0) > SIGNAL_RECOVERY_WINDOW_MS) {
             previous.repairAttempts = 0;
@@ -2175,7 +2212,7 @@ function scheduleSignalRecoveryFromLog(sessionId, parsed) {
         accountLoggedOut: false,
         groupSenderKeysDeleted: false,
         otherPeerSessionsDeleted: false,
-        action: !repairEligible ? 'preserve_keys_for_unclassified_or_unidentified_peer_failure' : !repairThresholdReached ? 'count_peer_scoped_signal_failure_until_threshold' : repairCoolingDown ? 'wait_for_peer_repair_cooldown' : repairPending ? 'peer_repair_already_pending' : 'schedule_peer_scoped_signal_session_repair'
+        action: details.isGroup ? 'preserve_pairwise_sessions_for_group_sender_key_failure' : !repairEligible ? 'preserve_keys_for_unclassified_or_unidentified_peer_failure' : !repairThresholdReached ? 'count_peer_scoped_signal_failure_until_threshold' : repairCoolingDown ? 'wait_for_peer_repair_cooldown' : repairPending ? 'peer_repair_already_pending' : 'schedule_peer_scoped_signal_session_repair'
     });
     if (repairThresholdReached) {
         if (repairCoolingDown) {
@@ -2264,7 +2301,10 @@ function createRenderPinoLogger(options = {}) {
                         console.info('[baileys-runtime-diagnostic]', { sessionId: recoverySessionId, component: options?.base?.component || 'baileys', ...safeParsed });
                     }
                     if (!isSignalDecryptionFailure(diagnosticArgs)) continue;
-                    console.warn('[baileys-signal-decryption-failure]', { sessionId: recoverySessionId || null, failureClass: classifyWhatsAppFailure(safeParsed), message: String(safeParsed?.msg || safeParsed?.message || '').slice(0, 500), remoteJid: safeParsed?.key?.remoteJid || safeParsed?.remoteJid || null, remoteJidAlt: safeParsed?.key?.remoteJidAlt || null, participant: safeParsed?.key?.participant || safeParsed?.participant || null, hasSenderPn: !!(safeParsed?.key?.senderPn || safeParsed?.senderPn), hasParticipantPn: !!(safeParsed?.key?.participantPn || safeParsed?.participantPn), hasSenderLid: !!(safeParsed?.key?.senderLid || safeParsed?.senderLid), messageId: safeParsed?.key?.id || safeParsed?.messageId || null, errorName: safeParsed?.err?.name || safeParsed?.error?.name || safeParsed?.name || null, errorMessage: String(safeParsed?.err?.message || safeParsed?.error?.message || '').slice(0, 220) });
+                    const failureRemoteJid = String(safeParsed?.key?.remoteJid || safeParsed?.remoteJid || '');
+                    const failureStack = String(safeParsed?.err?.stack || safeParsed?.error?.stack || safeParsed?.stack || '');
+                    const groupCipherFailure = /Group\/group_cipher|group_cipher\.(?:js|ts)/i.test(failureStack);
+                    console.warn('[baileys-signal-decryption-failure]', { sessionId: recoverySessionId || null, failureClass: classifyWhatsAppFailure(safeParsed), failureScope: /@g\.us$/i.test(failureRemoteJid) || groupCipherFailure ? 'group_sender_key' : 'pairwise_signal_session', groupCipherStack: groupCipherFailure, message: String(safeParsed?.msg || safeParsed?.message || '').slice(0, 500), remoteJid: failureRemoteJid || null, remoteJidAlt: safeParsed?.key?.remoteJidAlt || null, participant: safeParsed?.key?.participant || safeParsed?.participant || null, hasSenderPn: !!(safeParsed?.key?.senderPn || safeParsed?.senderPn), hasParticipantPn: !!(safeParsed?.key?.participantPn || safeParsed?.participantPn), hasSenderLid: !!(safeParsed?.key?.senderLid || safeParsed?.senderLid), messageId: safeParsed?.key?.id || safeParsed?.messageId || null, errorName: safeParsed?.err?.name || safeParsed?.error?.name || safeParsed?.name || null, errorMessage: String(safeParsed?.err?.message || safeParsed?.error?.message || '').slice(0, 220) });
                     if (recoverySessionId) scheduleSignalRecoveryFromLog(recoverySessionId, parsed);
                 }
                 callback();
@@ -2276,7 +2316,7 @@ function createRenderPinoLogger(options = {}) {
     return pino({ ...options, level: 'trace' }, sink);
 }
 
-const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v235.10-single-image-caption-global-admin-list2-mongo-retention';
+const RUNTIME_FIX_BUILD = 'tfbot-2026-12-16-v236-signal-group-retry-owner-inbound-worker-drain';
 const PORT = process.env.PORT || 7000;
 const TFBOT_CLUSTER_TOKEN = String(process.env.TFBOT_CLUSTER_TOKEN || process.env.TFBOT_CLUSTER_SHARED_TOKEN || 'tfbot').trim();
 const TFBOT_REQUEST_TOKEN = String(process.env.TFBOT_REQUEST_TOKEN || 'Bot (tfbot)').trim();
@@ -12553,7 +12593,7 @@ app.get('/sitemap.xml', (req, res) => res.sendFile(path.join(__dirname, 'sitemap
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/sw.js', (req, res) => res.sendFile(path.join(__dirname, 'sw.js')));
 app.get('/Adam_DH7', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'Bot (tfbot)' }));
-app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Baileys-USync-LID-Session-Stability', baileysUsyncLidSessionStabilityPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, build: RUNTIME_FIX_BUILD, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, inboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, sessionReadiness: 'open-event-and-authenticated-identity' }));
+app.get('/ok', (req, res) => res.set('X-TFBOT-Build', RUNTIME_FIX_BUILD).set('X-TFBOT-Code-Version', TFBOT_CODE_VERSION).set('X-TFBOT-Time-Zone', TFBOT_LOG_TIME_ZONE).set('X-TFBOT-Revision', TFBOT_CLUSTER_CODE_REVISION).set('X-TFBOT-Baileys-USync-LID-Session-Stability', baileysUsyncLidSessionStabilityPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-First-Decrypt-Retry-Key-Bundle', baileysFirstDecryptRetryKeyBundlePatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Signal-Group-Autoheal', 'pairwise-session-preserved').set('X-TFBOT-Release', TFBOT_CODE_RELEASE_ID).set('X-TFBOT-Worker-State', tfbotWorkerState).set('X-TFBOT-Worker-Active', String(tfbotWorkerActive)).set('X-TFBOT-Worker-Stopping', String(tfbotWorkerStopping)).set('X-TFBOT-Inbound-Upserts', String([...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0))).set('X-TFBOT-Reconnect-Timers', String(reconnectTimers.size)).set('X-TFBOT-Session-Starts', String(sessionStartPromises.size)).set('X-TFBOT-Group-Sender-Key-Reset', GROUP_SENDER_KEY_RESET_EVERY_SEND ? 'every-send' : 'cooldown').set('X-TFBOT-Baileys-Companion-Reg-Refresh', baileysCompanionRegRefreshPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-PN-Decryption', baileysLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-PN-Decryption', baileysGroupLidPnDecryptPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Group-LID-Addressing', baileysLidAwareGroupOutboundAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Self-Chat-Placeholder-Resend', baileysSelfChatPlaceholderResendPatchStatus.applied && baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Placeholder-Resend-Metadata', baileysPlaceholderResendResponseMetadataPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Retry-Deduplication', baileysRetryResendDoubleEncryptionPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Baileys-Own-LID-Retry-Addressing', baileysOwnLidRetryAddressingPatchStatus.applied ? 'applied' : 'not-applied').set('X-TFBOT-Session-Readiness', 'open-event-and-authenticated-identity').json({ ok: true, build: RUNTIME_FIX_BUILD, codeVersion: TFBOT_CODE_VERSION, revision: TFBOT_CLUSTER_CODE_REVISION, releaseId: TFBOT_CODE_RELEASE_ID, workerState: tfbotWorkerState, workerActive: tfbotWorkerActive, workerStopping: tfbotWorkerStopping, inboundUpserts: [...sessionInboundUpsertActivity.values()].reduce((total, value) => total + Number(value?.active || 0), 0), reconnectTimers: reconnectTimers.size, sessionStarts: sessionStartPromises.size, usyncLidSessionStability: baileysUsyncLidSessionStabilityPatchStatus, firstDecryptRetryKeyBundle: baileysFirstDecryptRetryKeyBundlePatchStatus, groupDecryptPeerSessionAutoHeal: 'disabled_for_group_sender_key_failures', sessionReadiness: 'open-event-and-authenticated-identity' }));
 
 
 const handleTFSlugRequest = async (req, res) => {
@@ -15603,7 +15643,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
             const persistCredentialUpdate = enqueueCredentialPersistence(sessionId, async () => {
                 const latestRuntime = activeSessions.get(sessionId);
                 if (latestRuntime?.sock !== sock) throw new Error('credential_update_socket_generation_changed');
-                if (hasIdentity && !isPendingPairingReplacementSession(sessionId)) await ensureAccountRuntimeLockForIdentity(sessionId, liveUser, state.creds);
+                if (hasIdentity && !isPendingPairingReplacementSession(sessionId)) await ensureAccountRuntimeLockForIdentity(sessionId, liveUser, state.creds, { allowWorkerDrain: workerDrainingSessionIds.has(sessionId) });
                 const credentialsSaved = await saveCreds();
                 if (credentialsSaved !== true) throw new Error('auth_credentials_snapshot_not_confirmed');
                 if (hasIdentity) {
@@ -15705,7 +15745,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 if (isPendingPairingReplacementSession(sessionId)) {
                     void saveCreds().catch(error => console.error('[pairing-replacement-credential-snapshot-failed]', { sessionId, connection: update?.connection || null, error: error?.message || String(error) }));
                 } else {
-                    void ensureAccountRuntimeLockForIdentity(sessionId, liveUser, state.creds)
+                    void ensureAccountRuntimeLockForIdentity(sessionId, liveUser, state.creds, { allowWorkerDrain: workerDrainingSessionIds.has(sessionId) })
                         .then(() => saveCreds())
                         .catch(error => console.error('[session-account-lock-after-identity-event-failed]', { sessionId, connection: update?.connection || null, error: error?.message || String(error) }));
                 }
@@ -17161,7 +17201,7 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 return;
             }
             if (initialUpsertType === 'append') {
-                console.info('[message-upsert-historical-append-cache-only]', { sessionId, messageCount: initialBatchCount, receivedAt: messageUpsertEventStartedAt, action: 'validate_session_ownership_then_cache_outgoing_private_retry_copies_without_command_dispatch' });
+                console.info('[message-upsert-historical-append-cache-only]', { sessionId, messageCount: initialBatchCount, receivedAt: messageUpsertEventStartedAt, action: 'validate_each_append_and_dispatch_only_recent_explicit_authenticated_owner_commands' });
             }
             if (TFBOT_CLUSTER_ENABLED && (!tfbotWorkerActive || tfbotWorkerStopping)) {
                 updateTfbotSessionInboundDiagnostics(sessionId, { lastCommandOutcome: 'ignored_worker_handoff', lastCommandWorkerState: tfbotWorkerState, lastCommandWorkerActive: !!tfbotWorkerActive, lastCommandWorkerStopping: !!tfbotWorkerStopping, lastCommandSessionDraining: workerDrainingSessionIds.has(sessionId), lastCommandError: null });
@@ -17367,6 +17407,16 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                 const appendIsAuthenticatedSelfChat = ['private_pn', 'private_lid'].includes(appendChatType)
                     && appendChatCandidates.some(chat => appendOwnIdentityCandidates.some(identity => chat === identity || areEquivalentWhatsAppChatJids(sessionId, chat, identity)));
                 let freshOwnAppendCommand = null;
+                let appendCommandDecision = upsertType === 'append'
+                    ? !appendIsAuthenticatedOwnDeviceMessage ? 'not_authenticated_own_device_message'
+                    : earlyMessageTimestampInfo.usedFallback ? 'timestamp_not_trusted'
+                    : earlyMessageTimestampInfo.futureSkewMs > TFBOT_MAX_COMMAND_FUTURE_SKEW_MS ? 'timestamp_too_far_in_future'
+                    : messagePredatesCurrentSocket ? 'message_predates_current_socket'
+                    : earlyMessageAgeMs > TFBOT_MAX_COMMAND_AGE_MS ? 'message_older_than_command_window'
+                    : 'no_explicit_command_or_known_outgoing_echo'
+                    : null;
+                let appendParsedCommandName = null;
+                let appendOutgoingEchoKnown = false;
                 if (upsertType === 'append' && appendIsAuthenticatedOwnDeviceMessage && !earlyMessageTimestampInfo.usedFallback && earlyMessageTimestampInfo.futureSkewMs <= TFBOT_MAX_COMMAND_FUTURE_SKEW_MS && !messagePredatesCurrentSocket && earlyMessageAgeMs <= TFBOT_MAX_COMMAND_AGE_MS) {
                     const earlyAppendBody = String(extractBody(m) || '').trim();
                     if (earlyAppendBody) {
@@ -17376,14 +17426,41 @@ async function startAdamBotInner(sessionId, autoExpire = false, format = 'pair',
                             earlyAppendContext = await resolveCommandParsingContext(m?.message, sessionId, earlyReceivedChat, earlyAppendBody, globalLang);
                         }
                         const earlyAppendParsed = parseIncomingCommand(earlyAppendBody, globalLang, earlyAppendContext);
+                        appendParsedCommandName = earlyAppendParsed?.internalCommand || earlyAppendParsed?.command || null;
                         const outgoingEchoKnown = outgoingMessageCache.has(`${sessionId}:id:${earlyReceivedId}`)
                             || outgoingMessageCache.has(`${sessionId}:${earlyReceivedChat}:${earlyReceivedId}`)
                             || isRecentOutgoingMessageId(sessionId, earlyReceivedId);
+                        appendOutgoingEchoKnown = outgoingEchoKnown;
                         if (earlyAppendParsed && !outgoingEchoKnown) {
                             freshOwnAppendCommand = earlyAppendParsed;
+                            appendCommandDecision = 'accepted_recent_authenticated_owner_command';
                             console.info('[own-device-append-command-accepted]', { sessionId, messageId: earlyReceivedId, command: earlyAppendParsed.internalCommand || earlyAppendParsed.command, ageMs: earlyMessageAgeMs, maximumAgeMs: TFBOT_MAX_COMMAND_AGE_MS, chatType: appendChatType, fromMe: true, authenticatedOwnDeviceMessage: appendIsAuthenticatedOwnDeviceMessage, authenticatedSelfChatAliasMatched: appendIsAuthenticatedSelfChat, outgoingEchoKnown: false, action: 'dispatch_recent_explicit_authenticated_own_device_command_in_private_or_group_chat_without_replaying_history' });
+                        } else {
+                            appendCommandDecision = outgoingEchoKnown ? 'known_outgoing_echo' : 'no_recognized_command';
                         }
+                    } else {
+                        appendCommandDecision = 'empty_message_body';
                     }
+                }
+                if (upsertType === 'append' && m?.key?.fromMe === true) {
+                    console.info('[own-device-append-command-evaluation]', {
+                        sessionId,
+                        messageId: earlyReceivedId || null,
+                        accepted: !!freshOwnAppendCommand,
+                        decision: appendCommandDecision,
+                        parsedCommand: appendParsedCommandName,
+                        outgoingEchoKnown: appendOutgoingEchoKnown,
+                        authenticatedOwnDeviceMessage: appendIsAuthenticatedOwnDeviceMessage,
+                        authenticatedSelfChatAliasMatched: appendIsAuthenticatedSelfChat,
+                        chatType: appendChatType,
+                        messageAgeMs: earlyMessageAgeMs,
+                        maximumCommandAgeMs: TFBOT_MAX_COMMAND_AGE_MS,
+                        futureSkewMs: earlyMessageTimestampInfo.futureSkewMs,
+                        timestampSource: earlyMessageTimestampInfo.source,
+                        timestampFallback: earlyMessageTimestampInfo.usedFallback,
+                        messagePredatesCurrentSocket,
+                        action: freshOwnAppendCommand ? 'allow_only_this_explicit_command' : 'keep_history_replay_blocked'
+                    });
                 }
                 const ignoreHistoricalAppend = upsertType === 'append' && !freshOwnAppendCommand;
                 const ignoreHistoricalMessage = ignoreHistoricalAppend || (messagePredatesCurrentSocket && !freshOwnAppendCommand) || staleUndecryptableMessageStub || (upsertType === 'notify' && sessionWasSynchronizingAtReceipt && (earlyMessageTimestampInfo.usedFallback || earlyMessageAgeMs > 30000 || earlyMessageTimestampInfo.futureSkewMs > TFBOT_MAX_COMMAND_FUTURE_SKEW_MS));
